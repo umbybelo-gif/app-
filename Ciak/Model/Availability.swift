@@ -52,18 +52,18 @@ struct Availability {
         hours = library.workHours ?? WorkHours()
         self.calendar = calendar
 
-        func whole(_ date: Date) -> Range<Date> {
+        func whole(_ date: Date, days: Int = 1) -> Range<Date> {
             let start = calendar.startOfDay(for: date)
-            return start..<(calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400))
+            return start..<(calendar.date(byAdding: .day, value: days, to: start) ?? start.addingTimeInterval(86_400))
         }
         func lasting(_ date: Date, _ minutes: Int) -> Range<Date> {
             date..<date.addingTimeInterval(TimeInterval(max(minutes, 1) * 60))
         }
         var intervals: [Range<Date>] = []
         for item in library.appointments ?? [] where item.id != appointmentID && (countingTentative || item.isConfirmed) {
-            intervals.append(item.isAllDay ? whole(item.start) : lasting(item.start, item.minutes))
+            intervals.append(item.isAllDay ? whole(item.start, days: item.days) : lasting(item.start, item.minutes))
         }
-        for day in library.projects where !day.isPlanning && !day.isArchived {
+        for day in library.projects where !day.isPlanning && !day.isArchived && !day.isOffAgenda {
             intervals.append(day.hasTime ? lasting(day.shootDate, day.minutes) : whole(day.shootDate))
         }
         for event in external where event.blocksTime && (countingTentative || !event.isTentative) && event.start < event.end {
@@ -114,13 +114,13 @@ struct Availability {
         days(for: minutes, from: now, count: 1).first?.starts.first
     }
 
-    /// Un messaggio da mandare al cliente con tre proposte, possibilmente in giorni diversi.
+    /// Tre proposte da mandare al cliente, possibilmente in giorni diversi.
     static func proposal(_ days: [Day]) -> String {
         var picks = days.prefix(3).compactMap(\.starts.first)
         for start in days.flatMap(\.starts) where picks.count < 3 && !picks.contains(start) { picks.append(start) }
         let lines = picks.sorted().map {
             "- \(Formatters.weekday.string(from: $0)) alle \(Formatters.hour.string(from: $0))"
         }
-        return "Ciao! Ti propongo questi orari:\n" + lines.joined(separator: "\n") + "\nQuale preferisci?"
+        return lines.joined(separator: "\n")
     }
 }

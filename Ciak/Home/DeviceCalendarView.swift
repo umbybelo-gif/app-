@@ -23,7 +23,7 @@ struct DeviceCalendarView: View {
                                                                    set: { device.setExportsReleases($0) }))
                 }
             } footer: {
-                Text(device.exportError ?? "Appuntamenti e riprese finiscono in un calendario separato chiamato “Ciak”, con nome del cliente, orario e luogo. Modificali da Ciak: i cambiamenti fatti nel Calendario vengono sovrascritti.")
+                Text(device.exportError ?? "Appuntamenti e riprese finiscono in un calendario separato chiamato “Ciak”, con nome del cliente, orario e luogo. Puoi cambiarli da entrambe le parti: se non coincidono, vale il Calendario.")
             }
             .confirmationDialog("Smettere di scrivere nel Calendario?", isPresented: $confirmStop, titleVisibility: .visible) {
                 Button("Elimina il calendario “Ciak”", role: .destructive) { run { try device.stopExporting() } }

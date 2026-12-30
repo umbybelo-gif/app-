@@ -12,6 +12,7 @@ final class LibraryStore {
     private(set) var appointments: [Appointment] = []
     private(set) var todos: [TodoItem] = []
     private(set) var workHours = WorkHours()
+    private(set) var messages = MessageSettings()
     private(set) var portalDeletions: [PortalDeletion] = []
     var loadError: String?
 
@@ -79,11 +80,12 @@ final class LibraryStore {
         appointments = file.appointments ?? []
         todos = file.todos ?? []
         workHours = file.workHours ?? WorkHours()
+        messages = file.messages ?? MessageSettings()
     }
 
     var snapshot: LibraryFile {
         LibraryFile(clients: clients, projects: projects, portalDeletions: portalDeletions,
-                    appointments: appointments, todos: todos, workHours: workHours)
+                    appointments: appointments, todos: todos, workHours: workHours, messages: messages)
     }
 
     private func save() {
@@ -118,6 +120,8 @@ final class LibraryStore {
         isLoadBlocked = false
         loadError = nil
         apply(file)
+        // Con un archivio diverso il confronto precedente con il Calendario non vale più.
+        UserDefaults.standard.set(true, forKey: "calendar.resetSync")
         refreshOffloaded()
         save()
     }
@@ -250,9 +254,66 @@ final class LibraryStore {
         save()
     }
 
+    // MARK: Modifiche arrivate dal Calendario dell'iPhone
+
+    /// Riporta in Ciak un impegno com'è nel Calendario.
+    func adopt(_ event: ExportedEvent, calendar: Calendar = .current) {
+        guard let id = UUID(uuidString: String(event.key.dropFirst(4))) else { return }
+        let minutes = max(Int(event.end.timeIntervalSince(event.start) / 60), 1)
+
+        if event.key.hasPrefix("app-") {
+            var item = appointments.first { $0.id == id } ?? Appointment(id: id, title: "", start: event.start)
+            let title = CalendarSync.plainTitle(event.title, client: client(item.clientID)?.name)
+            if !title.isEmpty || item.title.isEmpty { item.title = title.isEmpty ? "Impegno" : title }
+            item.start = event.start
+            item.isAllDay = event.isAllDay
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: event.start),
+                                               to: calendar.startOfDay(for: event.end)).day ?? 0
+            item.minutes = event.isAllDay ? (max(days, 0) + 1) * 1440 : minutes
+            item.place = event.place
+            item.isConfirmed = !event.title.hasSuffix(CalendarExport.tentativeMark)
+            saveAppointment(item)
+        } else if event.key.hasPrefix("set-") {
+            editProject(id) { project in
+                let title = CalendarSync.plainTitle(event.title, client: client(project.clientID)?.name)
+                if !title.isEmpty { project.name = title }
+                project.shootDate = event.start
+                project.hasTime = !event.isAllDay
+                if !event.isAllDay { project.minutes = minutes }
+            }
+        } else if let project = projects.first(where: { $0.sketches.contains { $0.id == id } }) {
+            editSketch(RecordingTarget(projectID: project.id, sketchID: id)) { sketch in
+                let title = CalendarSync.plainTitle(event.title, client: client(project.clientID)?.name)
+                if !title.isEmpty { sketch.title = title }
+                let old = calendar.dateComponents([.hour, .minute], from: sketch.publishAt ?? event.start)
+                // Una pubblicazione ha sempre un'ora: se nel Calendario è di tutto il giorno, resta quella di prima.
+                sketch.publishAt = event.isAllDay
+                    ? calendar.date(bySettingHour: old.hour ?? 18, minute: old.minute ?? 0, second: 0, of: event.start)
+                    : event.start
+            }
+        }
+    }
+
+    /// L'impegno è stato eliminato nel Calendario. I video non si cancellano mai da qui.
+    func dropFromAgenda(_ key: String) {
+        guard let id = UUID(uuidString: String(key.dropFirst(4))) else { return }
+        if key.hasPrefix("app-") {
+            deleteAppointment(id)
+        } else if key.hasPrefix("set-") {
+            editProject(id) { $0.isOffAgenda = true }
+        } else if let project = projects.first(where: { $0.sketches.contains { $0.id == id } }) {
+            editSketch(RecordingTarget(projectID: project.id, sketchID: id)) { $0.publishAt = nil }
+        }
+    }
+
     func setConfirmed(_ id: UUID, _ confirmed: Bool) {
         guard let i = appointments.firstIndex(where: { $0.id == id }) else { return }
         appointments[i].isConfirmed = confirmed
+        save()
+    }
+
+    func setMessages(_ settings: MessageSettings) {
+        messages = settings
         save()
     }
 

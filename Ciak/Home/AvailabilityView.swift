@@ -19,6 +19,7 @@ struct AvailabilityView: View {
     @State private var countTentative = true
     @State private var picked: Slot?
     @State private var showHours = false
+    @State private var writing: MessageDraft?
 
     /// Solo ciò che si fissa a un'ora precisa.
     private let categories: [AgendaCategory] = [.meeting, .call, .shoot, .editing, .delivery]
@@ -49,8 +50,11 @@ struct AvailabilityView: View {
                         }
                     }
                     if !days.isEmpty {
-                        ShareLink(item: Availability.proposal(days)) { Text("Invia tre proposte") }
-                            .buttonStyle(OutlineButtonStyle())
+                        Button("Invia tre proposte") {
+                            writing = MessageText.dates(days, client: store.client(clientID))
+                        }
+                        .buttonStyle(OutlineButtonStyle())
+                        .sheet(item: $writing) { MessageSheet(draft: $0) }
                     }
                     if !device.isActive {
                         Text("Per ora conto solo gli impegni di Ciak. Collega il Calendario dell'iPhone da Impostazioni.")

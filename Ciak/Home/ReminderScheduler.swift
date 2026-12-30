@@ -3,7 +3,7 @@ import UserNotifications
 
 /// Avvisi locali: li programma il telefono, senza passare da internet.
 enum ReminderScheduler {
-    private static let prefix = "ciak-"
+    static let prefix = "ciak-"
 
     /// Chiede il permesso la prima volta che un avviso serve davvero.
     static func refresh(_ library: LibraryFile) async {

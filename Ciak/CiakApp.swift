@@ -7,6 +7,7 @@ struct CiakApp: App {
     @State private var delivery: DeliveryManager
     @State private var portal: PortalManager
     @State private var device = DeviceCalendar()
+    @State private var inbox: MessageInbox
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -17,6 +18,10 @@ struct CiakApp: App {
         _auth = State(initialValue: AuthManager())
         _delivery = State(initialValue: DeliveryManager(store: store))
         _portal = State(initialValue: PortalManager(store: store))
+        // Prima che l'app finisca di aprirsi, altrimenti l'avviso che l'ha aperta andrebbe perso.
+        let inbox = MessageInbox()
+        inbox.start()
+        _inbox = State(initialValue: inbox)
     }
 
     var body: some Scene {
@@ -27,6 +32,8 @@ struct CiakApp: App {
                 .environment(delivery)
                 .environment(portal)
                 .environment(device)
+                .environment(inbox)
+                .onOpenURL { inbox.open($0) }
                 // L'app vive al buio: è pensata per il set e per la sala montaggio.
                 .preferredColorScheme(.dark)
                 .tint(Ink.accent)

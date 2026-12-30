@@ -2,8 +2,8 @@ import EventKit
 import Foundation
 import Observation
 
-/// Il ponte con il Calendario dell'iPhone. Gli impegni dei tuoi calendari si leggono soltanto;
-/// quelli di Ciak si scrivono in un calendario a parte, chiamato "Ciak".
+/// Il ponte con il Calendario dell'iPhone. Gli impegni dei tuoi calendari si leggono soltanto.
+/// Quelli di Ciak si scrivono in un calendario a parte, e se lì li cambi Ciak si adegua.
 @MainActor
 @Observable
 final class DeviceCalendar {
@@ -25,6 +25,13 @@ final class DeviceCalendar {
     private(set) var exportError: String?
 
     /// Il calendario creato da Ciak: l'unico in cui si scrive.
+    @ObservationIgnored private var records = DeviceCalendar.loadRecords()
+    @ObservationIgnored private weak var library: LibraryStore?
+    @ObservationIgnored private var syncing: Task<Void, Never>?
+    /// Quanti impegni risultano spariti tutti insieme dal Calendario, in attesa di una decisione.
+    private(set) var suspiciousDeletions = 0
+    /// Chiamata quando il Calendario ha cambiato qualcosa in Ciak.
+    @ObservationIgnored var onLibraryChanged: (() -> Void)?
     @ObservationIgnored private var ownID = UserDefaults.standard.string(forKey: "calendar.ownID")
     @ObservationIgnored private let store = EKEventStore()
     @ObservationIgnored private var observer: NSObjectProtocol?
@@ -41,7 +48,10 @@ final class DeviceCalendar {
     init() {
         observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store,
                                                           queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            Task { @MainActor in
+                self?.refresh()
+                self?.scheduleSync()
+            }
         }
     }
 
@@ -86,31 +96,33 @@ final class DeviceCalendar {
 
     func refresh() {
         loading?.cancel()
-        guard isActive else {
+        guard isActive || (isExporting && isAllowed) else {
             events = []
             sources = []
             return
         }
-        // Il calendario di Ciak va escluso: i suoi impegni sono già in agenda.
-        let calendars = store.calendars(for: .event).filter { $0.calendarIdentifier != ownID }
+        let everything = store.calendars(for: .event)
+        let own = everything.first { $0.calendarIdentifier == ownID }
+        let calendars = isActive ? everything.filter { $0.calendarIdentifier != ownID } : []
         sources = calendars
             .map { Source(id: $0.calendarIdentifier, title: $0.title, account: $0.source?.title ?? "") }
             .sorted { ($0.account, $0.title) < ($1.account, $1.title) }
-        let chosen = calendars.filter { !excluded.contains($0.calendarIdentifier) }
+        // Del calendario "Ciak" si leggono gli impegni aggiunti a mano: gli altri sono già in agenda.
+        let chosen = calendars.filter { !excluded.contains($0.calendarIdentifier) } + [own].compactMap { $0 }
         // Con un elenco vuoto EventKit cercherebbe in tutti i calendari.
         guard !chosen.isEmpty else { events = []; return }
 
-        let store = store, hidesTitles = hidesTitles
+        let store = store, hidesTitles = hidesTitles, known = records.mapValues(\.calendar.start)
         loading = Task {
             let found = await Task.detached(priority: .userInitiated) {
-                Self.read(store, chosen, hidesTitles: hidesTitles)
+                Self.read(store, chosen, hidesTitles: hidesTitles, known: known)
             }.value
             if !Task.isCancelled { events = found }
         }
     }
 
     private nonisolated static func read(_ store: EKEventStore, _ calendars: [EKCalendar],
-                                         hidesTitles: Bool) -> [ExternalEvent] {
+                                         hidesTitles: Bool, known: [String: Date]) -> [ExternalEvent] {
         let now = Date()
         let from = Calendar.current.date(byAdding: .month, value: -2, to: now) ?? now
         let to = Calendar.current.date(byAdding: .month, value: 12, to: now) ?? now
@@ -118,6 +130,9 @@ final class DeviceCalendar {
         return store.events(matching: predicate).compactMap { event in
             let declined = event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false
             guard event.status != .canceled, !declined, let start = event.startDate, let end = event.endDate else { return nil }
+
+            // È un impegno di Ciak, già in agenda. Le sue copie o ripetizioni invece vanno mostrate.
+            if let key = key(of: event), known[key] == start { return nil }
 
             let isPassive = event.calendar.type == .birthday || event.calendar.type == .subscription
             let isFree = event.availability == .free || (event.isAllDay && event.availability == .notSupported)
@@ -137,29 +152,37 @@ final class DeviceCalendar {
         try await requestAccess()
         try prepareOwnCalendar()
         isExporting = true
+        exportError = nil
         UserDefaults.standard.set(true, forKey: "calendar.exports")
         refresh()
+        scheduleSync()
     }
 
-    /// Smette di scrivere ed elimina il calendario "Ciak", se è ancora quello creato dall'app.
+    /// Smette di scrivere ed elimina il calendario "Ciak". Gli impegni in Ciak restano.
     func stopExporting() throws {
+        // Prima si dimentica il confronto: altrimenti la sparizione sembrerebbe un'eliminazione da riportare in Ciak.
+        syncing?.cancel()
+        setRecords([:])
         if isAllowed, let ownID, let calendar = store.calendar(withIdentifier: ownID) {
             try store.removeCalendar(calendar, commit: true)
         }
         ownID = nil
         UserDefaults.standard.removeObject(forKey: "calendar.ownID")
         endExport(nil)
+        refresh()
     }
 
     private func endExport(_ error: String?) {
         isExporting = false
         exportError = error
+        suspiciousDeletions = 0
         UserDefaults.standard.set(false, forKey: "calendar.exports")
     }
 
     func setExportsReleases(_ value: Bool) {
         exportsReleases = value
         UserDefaults.standard.set(value, forKey: "calendar.exportsReleases")
+        scheduleSync()
     }
 
     private func prepareOwnCalendar() throws {
@@ -190,34 +213,104 @@ final class DeviceCalendar {
         UserDefaults.standard.set(calendar.calendarIdentifier, forKey: "calendar.ownID")
     }
 
-    /// Porta il calendario "Ciak" a contenere esattamente questi impegni.
-    func export(_ wanted: [ExportedEvent]) {
+    func attach(_ library: LibraryStore) {
+        self.library = library
+        scheduleSync()
+    }
+
+    /// Più cambiamenti ravvicinati producono un solo confronto.
+    func scheduleSync() {
         guard isExporting else { return }
-        guard isAllowed else { return endExport("Manca il permesso per scrivere nel Calendario.") }
-        guard let ownID, let calendar = store.calendar(withIdentifier: ownID) else {
-            // Se l'hai eliminato dal Calendario è una scelta: non lo si ricrea di nascosto.
+        syncing?.cancel()
+        syncing = Task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            if !Task.isCancelled { sync() }
+        }
+    }
+
+    enum DeletionChoice { case ask, accept, restore }
+
+    func resolveDeletions(_ choice: DeletionChoice) {
+        suspiciousDeletions = 0
+        sync(deletions: choice)
+    }
+
+    private func sync(deletions: DeletionChoice = .ask) {
+        guard isExporting, let library, !library.isLoadBlocked else { return }
+        guard isAllowed else {
+            setRecords([:])
+            return endExport("Manca il permesso per il Calendario.")
+        }
+        guard let ownID, let own = store.calendar(withIdentifier: ownID) else {
+            // Hai eliminato l'intero calendario: si smette di scrivere, ma gli impegni in Ciak restano.
+            setRecords([:])
             return endExport("Il calendario “Ciak” non c'è più. Riattiva la scrittura per ricrearlo.")
         }
-        let window = CalendarExport.window(around: Date())
-        let predicate = store.predicateForEvents(withStart: window.lowerBound, end: window.upperBound, calendars: [calendar])
-        let events = store.events(matching: predicate)
-        let plan = CalendarExport.plan(wanted: wanted, existing: events.map(Self.exported))
-        guard !plan.isEmpty else { exportError = nil; return }
+        if UserDefaults.standard.bool(forKey: "calendar.resetSync") {
+            setRecords([:])
+            UserDefaults.standard.removeObject(forKey: "calendar.resetSync")
+        }
 
+        let window = CalendarExport.window(around: Date())
+        let wanted = { CalendarExport.events(library.snapshot, includingReleases: self.exportsReleases) }
+        let found = ownEvents(window)
+        let outcome = CalendarSync.merge(ciak: wanted(), calendar: found.compactMap { Self.exported($0.value) },
+                                         records: records, window: window)
         do {
-            for index in plan.delete { try store.remove(events[index], span: .thisEvent, commit: false) }
-            for (index, new) in plan.update { try write(new, to: events[index]) }
-            for new in plan.create {
+            for key in outcome.remove { if let event = found[key] { try store.remove(event, span: .thisEvent, commit: false) } }
+            for new in outcome.update { if let event = found[new.key] { try write(new, to: event) } }
+            for new in outcome.create + (deletions == .restore ? wanted().filter { outcome.deleted.contains($0.key) } : []) {
                 let event = EKEvent(eventStore: store)
-                event.calendar = calendar
+                event.calendar = own
                 try write(new, to: event)
             }
             try store.commit()
-            exportError = nil
         } catch {
             store.reset()
             exportError = "Calendario non aggiornato: \(error.localizedDescription)"
+            return
         }
+        exportError = nil
+
+        // Solo dopo che il Calendario è a posto si tocca Ciak.
+        for event in outcome.apply + outcome.restore { library.adopt(event) }
+        let waits = outcome.isDeletionSuspicious && deletions == .ask
+        if deletions != .restore && !waits { outcome.deleted.forEach(library.dropFromAgenda) }
+        suspiciousDeletions = waits ? outcome.deleted.count : 0
+
+        // Si rilegge tutto: ciò che il Calendario ha davvero salvato può differire da ciò che si è scritto.
+        let mine = Dictionary(wanted().map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        var next: [String: CalendarSync.Record] = [:]
+        for (key, event) in ownEvents(window) {
+            if let ciak = mine[key], let calendar = Self.exported(event) {
+                next[key] = CalendarSync.Record(calendar: calendar, ciak: ciak, itemID: event.calendarItemIdentifier)
+            }
+        }
+        if waits { for key in outcome.deleted { next[key] = records[key] } }
+        if next != records {
+            setRecords(next)
+            refresh()
+        }
+        if !outcome.apply.isEmpty || !outcome.restore.isEmpty || !outcome.deleted.isEmpty { onLibraryChanged?() }
+    }
+
+    /// Gli eventi di Ciak, in qualunque calendario siano stati spostati e anche se fuori periodo.
+    private func ownEvents(_ window: Range<Date>) -> [String: EKEvent] {
+        let predicate = store.predicateForEvents(withStart: window.lowerBound, end: window.upperBound, calendars: nil)
+        let keyed = store.events(matching: predicate).compactMap { event in Self.key(of: event).map { ($0, event) } }
+        var found: [String: EKEvent] = [:]
+        for (key, group) in Dictionary(grouping: keyed, by: \.0) {
+            // Se è stato copiato o ripetuto, l'originale è quello che Ciak conosce già.
+            let events = group.map(\.1).sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
+            let same = events.filter { $0.calendarItemIdentifier == records[key]?.itemID }
+            found[key] = same.first { $0.startDate == records[key]?.calendar.start } ?? same.first ?? events.first
+        }
+        for (key, record) in records where found[key] == nil {
+            if let event = store.calendarItem(withIdentifier: record.itemID) as? EKEvent, Self.key(of: event) == key {
+                found[key] = event
+            }
+        }
+        return found
     }
 
     private func write(_ new: ExportedEvent, to event: EKEvent) throws {
@@ -231,6 +324,22 @@ final class DeviceCalendar {
         try store.save(event, span: .thisEvent, commit: false)
     }
 
+    // MARK: Ultimo accordo
+
+    private static var recordsURL: URL { LibraryStore.documents.appendingPathComponent("calendar-sync.json") }
+
+    private static func loadRecords() -> [String: CalendarSync.Record] {
+        (try? Data(contentsOf: recordsURL))
+            .flatMap { try? JSONDecoder().decode([String: CalendarSync.Record].self, from: $0) } ?? [:]
+    }
+
+    private func setRecords(_ new: [String: CalendarSync.Record]) {
+        records = new
+        if let data = try? JSONEncoder().encode(new) {
+            try? data.write(to: Self.recordsURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        }
+    }
+
     private nonisolated static func key(of event: EKEvent) -> String? {
         guard let text = event.url?.absoluteString, text.hasPrefix(ExportedEvent.scheme) else { return nil }
         return String(text.dropFirst(ExportedEvent.scheme.count))
@@ -240,8 +349,8 @@ final class DeviceCalendar {
         guard let key = key(of: event), let start = event.startDate, let end = event.endDate else { return nil }
         let day = Calendar.current.startOfDay(for: start)
         return ExportedEvent(key: key, title: event.title ?? "", start: event.isAllDay ? day : start,
-                             // Per tutto il giorno il sistema mette la fine a mezzanotte: non è una modifica.
-                             end: event.isAllDay && Calendar.current.isDate(start, inSameDayAs: end) ? day : end,
+                             // Per tutto il giorno conta il giorno, non l'ora che ci mette il sistema.
+                             end: event.isAllDay ? Calendar.current.startOfDay(for: end) : end,
                              isAllDay: event.isAllDay, place: event.location ?? "",
                              // Alcuni account non gestiscono "libero/occupato": lì non si può confrontare.
                              blocksTime: event.availability == .notSupported ? !key.hasPrefix("out-") : event.availability != .free)

@@ -208,7 +208,14 @@ prima degli appuntamenti, alle uscite e alle 9 per le cose da fare con una data.
 **Calendario dell'iPhone** (ingranaggio › Calendario dell'iPhone): Ciak legge gli impegni dei calendari che scegli,
 li mostra in agenda e li conta come occupati. Non li modifica, non li salva nell'archivio e non li invia. Serve il
 progetto Xcode aggiornato, perché contiene la richiesta di permesso. Se vuoi, scrive appuntamenti e riprese in un calendario separato chiamato
-"Ciak", che si aggiorna da solo quando li cambi nell'app.
+"Ciak". Puoi modificarli da entrambe le parti: se non coincidono vale il Calendario. Eliminare lì una giornata di
+riprese la toglie dall'agenda, ma non cancella i video.
+
+### Messaggi ai clienti
+Promemoria di un impegno, richiesta di conferma, promemoria di pagamento e proposta di date: Ciak prepara il testo, si
+può ritoccare e si apre WhatsApp già compilato. L'invio è sempre manuale. Si parte dall'impegno, dalla giornata di
+riprese, dall'avviso del giorno prima o dal link dell'evento nel Calendario. I testi predefiniti si cambiano da
+ingranaggio › Messaggi ai clienti. Il promemoria di pagamento si trova solo nell'area riservata.
 
 ### Copione sullo schermo
 Ogni clip ha il suo copione: scrivilo, incollalo o importalo (testo, RTF, PDF). Nella fotocamera compare in alto,

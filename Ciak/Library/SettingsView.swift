@@ -47,6 +47,7 @@ struct SettingsView: View {
                         Label("Calendario dell'iPhone", systemImage: "calendar")
                             .badge(device.isActive ? "Collegato" : "Da collegare")
                     }
+                    NavigationLink { MessageSettingsView() } label: { Label("Messaggi ai clienti", systemImage: "message") }
                     NavigationLink(value: Route.payments) { Label("Area riservata", systemImage: "lock") }
                 }
 

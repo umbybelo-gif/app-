@@ -252,13 +252,15 @@ struct Project: Identifiable, Codable, Hashable {
     var hasTime: Bool = false
     /// Durata prevista, quando c'è un orario.
     var minutes: Int = 240
+    /// Tolta dal calendario: resta tra le giornate del cliente, con i suoi video, ma non in agenda.
+    var isOffAgenda: Bool = false
     /// Raccoglitore di contenuti programmati e non ancora girati: non è una vera giornata.
     var isPlanning: Bool = false
     var driveFolderID: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, notes, createdAt, colorIndex, isArchived, sketches
-        case clientID, shootDate, hasTime, minutes, isPlanning, driveFolderID
+        case clientID, shootDate, hasTime, minutes, isOffAgenda, isPlanning, driveFolderID
     }
 
     var clipCount: Int { sketches.reduce(0) { $0 + $1.clips.count } }
@@ -281,6 +283,7 @@ extension Project {
         shootDate = try c.decodeIfPresent(Date.self, forKey: .shootDate) ?? created
         hasTime = try c.decodeIfPresent(Bool.self, forKey: .hasTime) ?? false
         minutes = try c.decodeIfPresent(Int.self, forKey: .minutes) ?? 240
+        isOffAgenda = try c.decodeIfPresent(Bool.self, forKey: .isOffAgenda) ?? false
         isPlanning = try c.decodeIfPresent(Bool.self, forKey: .isPlanning) ?? false
         driveFolderID = try c.decodeIfPresent(String.self, forKey: .driveFolderID)
     }
@@ -506,7 +509,7 @@ enum ContactLink {
         guard digits.count >= 8 else { return nil }
         var components = URLComponents(string: "https://wa.me/\(digits)")
         if !message.isEmpty { components?.queryItems = [URLQueryItem(name: "text", value: message)] }
-        return components?.url
+        return components.flatMap(escaped)
     }
 
     static func email(_ text: String) -> URL? {
@@ -531,14 +534,18 @@ enum ContactLink {
         return components?.url
     }
 
-    static func reminder(for package: ServicePackage, client: Client) -> String {
-        let first = client.person.split(separator: " ").first.map(String.init) ?? client.name
-        var text = "Ciao \(first), ti ricordo il pagamento di \(Formatters.euro(package.dueCents)) per \(package.title)"
-        if let due = package.dueDate {
-            text += package.status() == .overdue ? ", scaduto il " : ", in scadenza il "
-            text += Formatters.day.string(from: due)
-        }
-        return text + ". Grazie!"
+    /// Senza numero, WhatsApp chiede a chi inviare.
+    static func whatsAppAnyone(_ message: String) -> URL? {
+        var components = URLComponents(string: "https://wa.me/")
+        components?.queryItems = [URLQueryItem(name: "text", value: message)]
+        return components.flatMap(escaped)
+    }
+
+    /// Un "+" non codificato arriverebbe come spazio.
+    private static func escaped(_ components: URLComponents) -> URL? {
+        var components = components
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return components.url
     }
 }
 
@@ -553,6 +560,7 @@ struct LibraryFile: Codable {
     var appointments: [Appointment]? = nil
     var todos: [TodoItem]? = nil
     var workHours: WorkHours? = nil
+    var messages: MessageSettings? = nil
 
     static func decode(_ data: Data) throws -> LibraryFile {
         let decoder = JSONDecoder()

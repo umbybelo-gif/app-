@@ -6,9 +6,22 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		C1A0000000000000000000E1 /* Exceptions for "Ciak" folder in "Ciak" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				CiakLink.plist,
+			);
+			target = C1A000000000000000000005 /* Ciak */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		C1A000000000000000000006 /* Ciak */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				C1A0000000000000000000E1 /* Exceptions for "Ciak" folder in "Ciak" target */,
+			);
 			path = Ciak;
 			sourceTree = "<group>";
 		};
@@ -204,6 +217,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Ciak/CiakLink.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Ciak;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Ciak legge i tuoi impegni per mostrarli in agenda e trovare gli orari liberi. Non li modifica e non li invia a nessuno.";
@@ -242,6 +256,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Ciak/CiakLink.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Ciak;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Ciak legge i tuoi impegni per mostrarli in agenda e trovare gli orari liberi. Non li modifica e non li invia a nessuno.";

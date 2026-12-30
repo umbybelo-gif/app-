@@ -6,24 +6,23 @@ struct MainView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(DeviceCalendar.self) private var device
     @Environment(\.scenePhase) private var scenePhase
-    @State private var exporting: Task<Void, Never>?
+    @Environment(PortalManager.self) private var portal
     @State private var refresh: Task<Void, Never>?
+    @Environment(MessageInbox.self) private var inbox
+    @State private var writing: MessageDraft?
+
+    /// Dall'avviso o dal Calendario direttamente al messaggio.
+    private func openMessage() {
+        guard let key = inbox.key else { return }
+        inbox.key = nil
+        writing = MessageLink.draft(for: key, in: store.snapshot)
+    }
 
     /// Solo ciò che può cambiare gli avvisi.
     private var reminders: [Reminder] { Reminder.upcoming(store.snapshot) }
 
     private var exported: [ExportedEvent] {
         device.isExporting ? CalendarExport.events(store.snapshot, includingReleases: device.exportsReleases) : []
-    }
-
-    private func export() {
-        exporting?.cancel()
-        exporting = Task {
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            if !Task.isCancelled {
-                device.export(CalendarExport.events(store.snapshot, includingReleases: device.exportsReleases))
-            }
-        }
     }
 
     var body: some View {
@@ -33,10 +32,18 @@ struct MainView: View {
         }
         .tint(Ink.text)
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) { DeliveryBanner(); PortalBanner() }
+            VStack(spacing: 0) { DeliveryBanner(); PortalBanner(); CalendarBanner() }
         }
-        .onChange(of: exported, initial: true) { _, _ in export() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { export() } }
+        .onAppear {
+            // Una data cambiata nel Calendario deve arrivare anche al portale del cliente.
+            device.onLibraryChanged = { portal.sync() }
+            device.attach(store)
+            openMessage()
+        }
+        .onChange(of: inbox.key) { _, _ in openMessage() }
+        .sheet(item: $writing) { MessageSheet(draft: $0) }
+        .onChange(of: exported) { _, _ in device.scheduleSync() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { device.scheduleSync() } }
         .onChange(of: reminders, initial: true) { _, _ in
             refresh?.cancel()
             refresh = Task {
@@ -44,6 +51,28 @@ struct MainView: View {
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 if !Task.isCancelled { await ReminderScheduler.refresh(store.snapshot) }
             }
+        }
+    }
+}
+
+/// Tanti impegni spariti insieme dal Calendario: prima di eliminarli da Ciak si chiede.
+struct CalendarBanner: View {
+    @Environment(DeviceCalendar.self) private var device
+
+    var body: some View {
+        if device.suspiciousDeletions > 0 {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Nel Calendario non ci sono più \(device.suspiciousDeletions) impegni di Ciak. Li hai eliminati tu?")
+                    .font(.system(size: 15))
+                HStack(spacing: 10) {
+                    Button("Sì, elimina anche qui") { device.resolveDeletions(.accept) }
+                    Button("No, rimettili") { device.resolveDeletions(.restore) }
+                }
+                .buttonStyle(SmallButtonStyle())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(Ink.surfaceHigh)
         }
     }
 }
@@ -301,6 +330,16 @@ struct AgendaRow: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var editing: Appointment?
+    @State private var writing: MessageDraft?
+
+    @ViewBuilder
+    private func writeButton(_ key: String) -> some View {
+        if item.clientID != nil {
+            Button { writing = MessageLink.draft(for: key, in: store.snapshot) } label: {
+                Label("Scrivi al cliente", systemImage: "message")
+            }
+        }
+    }
 
     var body: some View {
         Group {
@@ -312,9 +351,10 @@ struct AgendaRow: View {
                             Label(item.isTentative ? "Segna confermato" : "Segna da confermare",
                                   systemImage: item.isTentative ? "checkmark" : "questionmark")
                         }
+                        writeButton("app-\(id)")
                     }
             case .shoot(let id):
-                NavigationLink(value: Route.day(id)) { row }
+                NavigationLink(value: Route.day(id)) { row }.contextMenu { writeButton("set-\(id)") }
             case .external:
                 Button { openCalendar() } label: { row }.accessibilityHint("Apre il Calendario")
             case .release(let target):
@@ -330,6 +370,8 @@ struct AgendaRow: View {
         }
         .buttonStyle(.plain)
         .sheet(item: $editing) { AppointmentEditSheet(existing: $0) }
+        // Su una vista a parte: due fogli sulla stessa si ostacolano.
+        .background { Color.clear.sheet(item: $writing) { MessageSheet(draft: $0) } }
     }
 
     /// Gli impegni dell'iPhone si modificano nella loro app.

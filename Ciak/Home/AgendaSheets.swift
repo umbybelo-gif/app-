@@ -21,6 +21,7 @@ struct AppointmentEditSheet: View {
     @State private var draft: Appointment
     @State private var hasAlert: Bool
     @State private var alertBefore: Int
+    @State private var writing: MessageDraft?
     private let isNew: Bool
 
     init(existing: Appointment) {
@@ -54,6 +55,14 @@ struct AppointmentEditSheet: View {
                 }
                 ClientPicker(selection: $draft.clientID)
                 Toggle("Confermato", isOn: $draft.isConfirmed)
+            }
+            if !isNew, let client = store.client(draft.clientID) {
+                Section {
+                    Button { writing = MessageText.appointment(draft, client: client) } label: {
+                        Label("Scrivi a \(client.name) su WhatsApp", systemImage: "message")
+                    }
+                    .sheet(item: $writing) { MessageSheet(draft: $0) }
+                }
             }
             Section {
                 Toggle("Tutto il giorno", isOn: $draft.isAllDay)
@@ -100,6 +109,8 @@ struct AppointmentEditSheet: View {
         // Al telefono si fissa in fretta: senza titolo basta il tipo con il nome del cliente.
         let fallback = [draft.kind.label, store.client(draft.clientID)?.name].compactMap { $0 }.joined(separator: " con ")
         draft.title = cleanTitle.isEmpty ? fallback : cleanTitle
+        // La durata di un impegno di più giorni non ha senso se gli si dà un orario.
+        if !draft.isAllDay && draft.minutes >= 1440 { draft.minutes = 60 }
         draft.alertBefore = hasAlert ? alertBefore : nil
         store.saveAppointment(draft)
     }

@@ -258,6 +258,7 @@ struct DayEditSheet: View {
     @State private var date: Date
     @State private var hasTime: Bool
     @State private var minutes: Int
+    @State private var isInAgenda: Bool
     @State private var clientID: UUID?
 
     /// Con `minutes` la giornata nasce già con un orario preciso.
@@ -267,6 +268,7 @@ struct DayEditSheet: View {
         _date = State(initialValue: existing?.shootDate ?? start)
         _hasTime = State(initialValue: existing?.hasTime ?? (minutes != nil))
         _minutes = State(initialValue: existing?.minutes ?? minutes ?? 240)
+        _isInAgenda = State(initialValue: !(existing?.isOffAgenda ?? false))
         _clientID = State(initialValue: clientID)
     }
 
@@ -278,6 +280,7 @@ struct DayEditSheet: View {
                 TextField("Nome, es. Studio o Esterni", text: $name)
                 if !isPlanning {
                     DatePicker("Data", selection: $date, displayedComponents: hasTime ? [.date, .hourAndMinute] : .date)
+                    Toggle("In agenda", isOn: $isInAgenda)
                     Toggle("Con orario", isOn: $hasTime)
                     if hasTime {
                         Picker("Durata", selection: $minutes) {
@@ -300,6 +303,7 @@ struct DayEditSheet: View {
             project.shootDate = date
             project.hasTime = hasTime
             project.minutes = minutes
+            project.isOffAgenda = !isInAgenda
             project.clientID = clientID
         }
     }

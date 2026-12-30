@@ -28,6 +28,8 @@ struct Appointment: Identifiable, Codable, Hashable {
     var notes: String = ""
     /// Minuti di anticipo dell'avviso. Nil se non serve.
     var alertBefore: Int? = 30
+    /// Quanti giorni copre un impegno di tutto il giorno.
+    var days: Int { isAllDay ? max(minutes / 1440, 1) : 1 }
     /// Falso finché l'altra persona non ha detto di sì.
     var isConfirmed: Bool = true
 
@@ -157,12 +159,16 @@ struct Agenda {
         let names = Dictionary(library.clients.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         func line(_ parts: String?...) -> String { parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") }
 
-        var all = (library.appointments ?? []).map { item in
-            AgendaItem(source: .appointment(item.id), category: item.kind.category, date: item.start,
-                       end: item.isAllDay ? nil : item.start.addingTimeInterval(TimeInterval(item.minutes * 60)),
-                       isAllDay: item.isAllDay, title: item.title,
-                       detail: line(item.kind.label, item.clientID.flatMap { names[$0] }, item.place),
-                       clientID: item.clientID, isTentative: !item.isConfirmed)
+        var all: [AgendaItem] = []
+        for item in library.appointments ?? [] {
+            for index in 0..<min(item.days, 366) {
+                let date = calendar.date(byAdding: .day, value: index, to: item.start) ?? item.start
+                all.append(AgendaItem(source: .appointment(item.id), category: item.kind.category, date: date,
+                                      end: item.isAllDay ? nil : item.start.addingTimeInterval(TimeInterval(item.minutes * 60)),
+                                      isAllDay: item.isAllDay, title: item.title,
+                                      detail: line(item.kind.label, item.clientID.flatMap { names[$0] }, item.place),
+                                      clientID: item.clientID, isTentative: !item.isConfirmed))
+            }
         }
         for event in external {
             // Un impegno di più giorni compare in ognuno; il limite evita elenchi senza fine.
@@ -180,7 +186,7 @@ struct Agenda {
         for project in library.projects {
             let name = project.clientID.flatMap { names[$0] }
             let owner = name == nil ? nil : project.clientID
-            if !project.isPlanning && !project.isArchived {
+            if !project.isPlanning && !project.isArchived && !project.isOffAgenda {
                 all.append(AgendaItem(source: .shoot(project.id), category: .shoot, date: project.shootDate,
                                       end: project.hasTime ? project.shootDate.addingTimeInterval(TimeInterval(project.minutes * 60)) : nil,
                                       isAllDay: !project.hasTime,
@@ -305,6 +311,21 @@ struct Reminder: Hashable {
             let parts = [when, item.isConfirmed ? nil : "da confermare", item.clientID.flatMap { names[$0] }, item.place.isEmpty ? nil : item.place]
             all.append(Reminder(id: "app-\(item.id)", date: date, title: item.title,
                                 body: parts.compactMap { $0 }.joined(separator: ", ")))
+        }
+        if (library.messages ?? MessageSettings()).remindsDayBefore {
+            func add(_ key: String, _ start: Date, _ title: String, _ clientID: UUID?) {
+                guard let name = clientID.flatMap({ names[$0] }),
+                      let day = calendar.date(byAdding: .day, value: -1, to: start),
+                      let date = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: day) else { return }
+                all.append(Reminder(id: "msg-\(key)", date: date, title: "Domani: \(title)",
+                                    body: "Tocca per mandare un promemoria a \(name)"))
+            }
+            for item in library.appointments ?? [] where [.meeting, .call, .delivery].contains(item.kind) {
+                add("app-\(item.id)", item.start, item.title, item.clientID)
+            }
+            for day in library.projects where !day.isPlanning && !day.isArchived && !day.isOffAgenda {
+                add("set-\(day.id)", day.shootDate, "riprese \(day.name)", day.clientID)
+            }
         }
         for todo in library.todos ?? [] where !todo.isDone {
             guard let due = todo.dueDate,

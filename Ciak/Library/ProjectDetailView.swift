@@ -15,6 +15,7 @@ struct ProjectDetailView: View {
     @State private var recordingTarget: RecordingTarget?
     @State private var pendingDelete: Sketch?
     @State private var editingDay = false
+    @State private var writing: MessageDraft?
     @State private var addingList = false
     @State private var listDraft = ""
     @Environment(DeliveryManager.self) private var delivery
@@ -44,6 +45,7 @@ struct ProjectDetailView: View {
         .sheet(isPresented: $editingDay) {
             if let project { DayEditSheet(existing: project, clientID: project.clientID) }
         }
+        .sheet(item: $writing) { MessageSheet(draft: $0) }
         .sheet(isPresented: $addingList) {
             TextEditorSheet(title: "Una clip per riga", text: $listDraft) {
                 store.addSketches(to: projectID, titles: listDraft)
@@ -201,6 +203,11 @@ struct ProjectDetailView: View {
                 } label: { Label("Lista clip da girare", systemImage: "list.bullet") }
                 Button { editingDay = true } label: {
                     Label("Modifica giornata", systemImage: "pencil")
+                }
+                if let project, !project.isPlanning, let client = store.client(project.clientID) {
+                    Button { writing = MessageText.shoot(project, client: client) } label: {
+                        Label("Scrivi al cliente", systemImage: "message")
+                    }
                 }
                 Button {
                     notesDraft = project?.notes ?? ""

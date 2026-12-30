@@ -142,7 +142,7 @@ struct PackageView: View {
     let packageID: UUID
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
+    @State private var writing: MessageDraft?
     @State private var editing = false
     @State private var addingPayment = false
     @State private var confirmDelete = false
@@ -203,9 +203,9 @@ struct PackageView: View {
                         PaidBar(package: package)
                     }
                     Button("Registra un pagamento") { addingPayment = true }.buttonStyle(AccentButtonStyle())
-                    if let url = ContactLink.whatsApp(client.phone, message: ContactLink.reminder(for: package, client: client)) {
-                        Button("Prepara un promemoria su WhatsApp") { openURL(url) }.buttonStyle(OutlineButtonStyle())
-                    }
+                    Button("Prepara un promemoria su WhatsApp") { writing = MessageText.payment(package, client: client) }
+                        .buttonStyle(OutlineButtonStyle())
+                        .sheet(item: $writing) { MessageSheet(draft: $0) }
                 }
 
                 VStack(spacing: 0) {
