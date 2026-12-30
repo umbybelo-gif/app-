@@ -207,7 +207,8 @@ prima degli appuntamenti, alle uscite e alle 9 per le cose da fare con una data.
 
 **Calendario dell'iPhone** (ingranaggio › Calendario dell'iPhone): Ciak legge gli impegni dei calendari che scegli,
 li mostra in agenda e li conta come occupati. Non li modifica, non li salva nell'archivio e non li invia. Serve il
-progetto Xcode aggiornato, perché contiene la richiesta di permesso.
+progetto Xcode aggiornato, perché contiene la richiesta di permesso. Se vuoi, scrive appuntamenti e riprese in un calendario separato chiamato
+"Ciak", che si aggiorna da solo quando li cambi nell'app.
 
 ### Copione sullo schermo
 Ogni clip ha il suo copione: scrivilo, incollalo o importalo (testo, RTF, PDF). Nella fotocamera compare in alto,

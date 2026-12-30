@@ -4,10 +4,27 @@ import SwiftUI
 /// Le due parti dell'app: la giornata di lavoro e i clienti.
 struct MainView: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(DeviceCalendar.self) private var device
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var exporting: Task<Void, Never>?
     @State private var refresh: Task<Void, Never>?
 
     /// Solo ciò che può cambiare gli avvisi.
     private var reminders: [Reminder] { Reminder.upcoming(store.snapshot) }
+
+    private var exported: [ExportedEvent] {
+        device.isExporting ? CalendarExport.events(store.snapshot, includingReleases: device.exportsReleases) : []
+    }
+
+    private func export() {
+        exporting?.cancel()
+        exporting = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if !Task.isCancelled {
+                device.export(CalendarExport.events(store.snapshot, includingReleases: device.exportsReleases))
+            }
+        }
+    }
 
     var body: some View {
         TabView {
@@ -18,6 +35,8 @@ struct MainView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) { DeliveryBanner(); PortalBanner() }
         }
+        .onChange(of: exported, initial: true) { _, _ in export() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { export() } }
         .onChange(of: reminders, initial: true) { _, _ in
             refresh?.cancel()
             refresh = Task {
