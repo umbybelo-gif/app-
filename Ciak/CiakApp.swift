@@ -6,6 +6,7 @@ struct CiakApp: App {
     @State private var auth: AuthManager
     @State private var delivery: DeliveryManager
     @State private var portal: PortalManager
+    @State private var device = DeviceCalendar()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -25,12 +26,13 @@ struct CiakApp: App {
                 .environment(auth)
                 .environment(delivery)
                 .environment(portal)
+                .environment(device)
                 // L'app vive al buio: è pensata per il set e per la sala montaggio.
                 .preferredColorScheme(.dark)
                 .tint(Ink.accent)
                 .onChange(of: scenePhase) { _, phase in
                     auth.handleScenePhase(phase)
-                    if phase == .active { portal.sync() }
+                    if phase == .active { portal.sync(); device.refresh() }
                 }
         }
     }

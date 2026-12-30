@@ -50,6 +50,7 @@ extension AgendaCategory {
         case .meeting: return Ink.good
         case .delivery: return Color(hex: "F0A868")
         case .personal: return Color(hex: "B9C1BC")
+        case .external: return Color(hex: "C99F7F")
         }
     }
 }

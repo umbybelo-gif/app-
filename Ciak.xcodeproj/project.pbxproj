@@ -206,6 +206,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Ciak;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Ciak legge i tuoi impegni per mostrarli in agenda e trovare gli orari liberi. Non li modifica e non li invia a nessuno.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ciak usa la fotocamera per registrare i video dei tuoi progetti.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Ciak usa Face ID per sbloccare il tuo archivio video.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ciak usa il microfono per registrare l'audio dei tuoi video.";
@@ -243,6 +244,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Ciak;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Ciak legge i tuoi impegni per mostrarli in agenda e trovare gli orari liberi. Non li modifica e non li invia a nessuno.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ciak usa la fotocamera per registrare i video dei tuoi progetti.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Ciak usa Face ID per sbloccare il tuo archivio video.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ciak usa il microfono per registrare l'audio dei tuoi video.";

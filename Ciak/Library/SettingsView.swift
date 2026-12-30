@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var showHours = false
     @Environment(DeliveryManager.self) private var delivery
     @Environment(PortalManager.self) private var portal
+    @Environment(DeviceCalendar.self) private var device
 
     var body: some View {
         NavigationStack {
@@ -40,6 +41,12 @@ struct SettingsView: View {
                 Section {
                     Button { showHours = true } label: { Label("Orari di lavoro", systemImage: "clock") }
                         .sheet(isPresented: $showHours) { WorkHoursSheet(hours: store.workHours) }
+                    NavigationLink {
+                        DeviceCalendarView()
+                    } label: {
+                        Label("Calendario dell'iPhone", systemImage: "calendar")
+                            .badge(device.isActive ? "Collegato" : "Da collegare")
+                    }
                     NavigationLink(value: Route.payments) { Label("Area riservata", systemImage: "lock") }
                 }
 

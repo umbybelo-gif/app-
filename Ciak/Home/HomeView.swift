@@ -37,6 +37,7 @@ struct HomeView: View {
 
     @Environment(LibraryStore.self) private var store
     @Environment(AuthManager.self) private var auth
+    @Environment(DeviceCalendar.self) private var device
 
     @State private var selected = Calendar.current.startOfDay(for: Date())
     @State private var isMonth = false
@@ -45,7 +46,7 @@ struct HomeView: View {
 
     var body: some View {
         let library = store.snapshot
-        let agenda = Agenda(library)
+        let agenda = Agenda(library, external: device.events)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -121,7 +122,7 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Quando sono libero?").font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.text)
-                    Text(Availability(library).first(for: 60).map {
+                    Text(Availability(library, external: device.events).first(for: 60).map {
                         "Prima ora libera: \(Formatters.weekday.string(from: $0)), \(Formatters.hour.string(from: $0))"
                     } ?? "Nessuna ora libera nei prossimi 90 giorni")
                     .font(.system(size: 14)).foregroundStyle(Ink.dim).multilineTextAlignment(.leading)
@@ -279,6 +280,7 @@ struct CategoryLegend: View {
 struct AgendaRow: View {
     let item: AgendaItem
     @Environment(LibraryStore.self) private var store
+    @Environment(\.openURL) private var openURL
     @State private var editing: Appointment?
 
     var body: some View {
@@ -294,6 +296,8 @@ struct AgendaRow: View {
                     }
             case .shoot(let id):
                 NavigationLink(value: Route.day(id)) { row }
+            case .external:
+                Button { openCalendar() } label: { row }.accessibilityHint("Apre il Calendario")
             case .release(let target):
                 NavigationLink(value: Route.sketch(target)) { row }
                     .contextMenu {
@@ -307,6 +311,11 @@ struct AgendaRow: View {
         }
         .buttonStyle(.plain)
         .sheet(item: $editing) { AppointmentEditSheet(existing: $0) }
+    }
+
+    /// Gli impegni dell'iPhone si modificano nella loro app.
+    private func openCalendar() {
+        if let url = URL(string: "calshow:\(Int(item.date.timeIntervalSinceReferenceDate))") { openURL(url) }
     }
 
     private var row: some View {
@@ -390,6 +399,7 @@ struct FollowUpList: View {
         switch item.source {
         case .release(let target): NavigationLink(value: Route.sketch(target), label: label)
         case .shoot(let id): NavigationLink(value: Route.day(id), label: label)
+        case .external: label()
         case .appointment(let id): Button(action: { editing = store.appointments.first { $0.id == id } }, label: label)
         }
     }

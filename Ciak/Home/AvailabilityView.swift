@@ -10,6 +10,7 @@ struct AvailabilityView: View {
 
     var clientID: UUID?
     @Environment(LibraryStore.self) private var store
+    @Environment(DeviceCalendar.self) private var device
     @Environment(\.dismiss) private var dismiss
 
     @State private var category = AgendaCategory.meeting
@@ -24,7 +25,7 @@ struct AvailabilityView: View {
     private let columns = [GridItem(.adaptive(minimum: 76), spacing: 8)]
 
     var body: some View {
-        let days = Availability(store.snapshot, countingTentative: countTentative).days(for: minutes, part: part)
+        let days = Availability(store.snapshot, external: device.events, countingTentative: countTentative).days(for: minutes, part: part)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -50,6 +51,10 @@ struct AvailabilityView: View {
                     if !days.isEmpty {
                         ShareLink(item: Availability.proposal(days)) { Text("Invia tre proposte") }
                             .buttonStyle(OutlineButtonStyle())
+                    }
+                    if !device.isActive {
+                        Text("Per ora conto solo gli impegni di Ciak. Collega il Calendario dell'iPhone da Impostazioni.")
+                            .font(.system(size: 15)).foregroundStyle(Ink.dim)
                     }
                     Button("Cambia i tuoi orari di lavoro") { showHours = true }
                         .font(.system(size: 16)).foregroundStyle(Ink.dim)

@@ -203,8 +203,11 @@ contornato è da confermare. Il telefono avvisa
 prima degli appuntamenti, alle uscite e alle 9 per le cose da fare con una data.
 
 **Quando sono libero?** propone il primo orario disponibile e i successivi, in base ai tuoi orari di lavoro
-(ingranaggio › Orari di lavoro), agli impegni e al margine per spostarti. Conosce solo l'agenda di Ciak, non il
-Calendario dell'iPhone.
+(ingranaggio › Orari di lavoro), agli impegni e al margine per spostarti.
+
+**Calendario dell'iPhone** (ingranaggio › Calendario dell'iPhone): Ciak legge gli impegni dei calendari che scegli,
+li mostra in agenda e li conta come occupati. Non li modifica, non li salva nell'archivio e non li invia. Serve il
+progetto Xcode aggiornato, perché contiene la richiesta di permesso.
 
 ### Copione sullo schermo
 Ogni clip ha il suo copione: scrivilo, incollalo o importalo (testo, RTF, PDF). Nella fotocamera compare in alto,

@@ -47,7 +47,7 @@ struct Availability {
     private let busy: [Range<Date>]
 
     /// - Parameter countingTentative: se falso, gli impegni ancora da confermare risultano liberi.
-    init(_ library: LibraryFile, countingTentative: Bool = true, ignoring appointmentID: UUID? = nil,
+    init(_ library: LibraryFile, external: [ExternalEvent] = [], countingTentative: Bool = true, ignoring appointmentID: UUID? = nil,
          calendar: Calendar = .current) {
         hours = library.workHours ?? WorkHours()
         self.calendar = calendar
@@ -65,6 +65,9 @@ struct Availability {
         }
         for day in library.projects where !day.isPlanning && !day.isArchived {
             intervals.append(day.hasTime ? lasting(day.shootDate, day.minutes) : whole(day.shootDate))
+        }
+        for event in external where event.blocksTime && (countingTentative || !event.isTentative) && event.start < event.end {
+            intervals.append(event.start..<event.end)
         }
         busy = intervals
     }

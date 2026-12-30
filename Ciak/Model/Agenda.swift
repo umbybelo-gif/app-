@@ -55,7 +55,7 @@ extension Appointment {
 
 /// I tipi di impegno. Ognuno ha il suo colore sul calendario.
 enum AgendaCategory: String, CaseIterable, Identifiable {
-    case shoot, editing, release, call, meeting, delivery, personal
+    case shoot, editing, release, call, meeting, delivery, personal, external
     var id: String { rawValue }
 
     var label: String {
@@ -67,6 +67,7 @@ enum AgendaCategory: String, CaseIterable, Identifiable {
         case .meeting: return "Incontro di persona"
         case .delivery: return "Consegna"
         case .personal: return "Personale"
+        case .external: return "iPhone"
         }
     }
 
@@ -74,13 +75,13 @@ enum AgendaCategory: String, CaseIterable, Identifiable {
         switch self {
         case .shoot, .editing: return 240
         case .call, .release, .delivery: return 30
-        case .meeting, .personal: return 60
+        case .meeting, .personal, .external: return 60
         }
     }
 
     var kind: Appointment.Kind? {
         switch self {
-        case .shoot, .release: return nil
+        case .shoot, .release, .external: return nil
         case .editing: return .editing
         case .call: return .call
         case .meeting: return .meeting
@@ -108,12 +109,26 @@ struct TodoItem: Identifiable, Codable, Hashable {
     }
 }
 
+/// Un impegno letto dal Calendario dell'iPhone. Non viene mai salvato nell'archivio di Ciak.
+struct ExternalEvent: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var start: Date
+    var end: Date
+    var isAllDay: Bool
+    var calendarName: String
+    var isTentative = false
+    /// Falso per compleanni, festività e ciò che sul Calendario è segnato "Libero".
+    var blocksTime = true
+}
+
 /// Una voce del calendario, qualunque sia la sua origine.
 struct AgendaItem: Identifiable, Hashable {
     enum Source: Hashable {
         case appointment(UUID)
         case shoot(UUID)
         case release(RecordingTarget)
+        case external(String)
     }
 
     var source: Source
@@ -136,7 +151,8 @@ struct Agenda {
     var items: [AgendaItem]
     private let calendar: Calendar
 
-    init(_ library: LibraryFile, clientID: UUID? = nil, calendar: Calendar = .current) {
+    init(_ library: LibraryFile, external: [ExternalEvent] = [], clientID: UUID? = nil,
+         calendar: Calendar = .current) {
         self.calendar = calendar
         let names = Dictionary(library.clients.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         func line(_ parts: String?...) -> String { parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") }
@@ -147,6 +163,19 @@ struct Agenda {
                        isAllDay: item.isAllDay, title: item.title,
                        detail: line(item.kind.label, item.clientID.flatMap { names[$0] }, item.place),
                        clientID: item.clientID, isTentative: !item.isConfirmed)
+        }
+        for event in external {
+            // Un impegno di più giorni compare in ognuno; il limite evita elenchi senza fine.
+            var day = event.isAllDay ? calendar.startOfDay(for: event.start) : event.start
+            for index in 0..<366 where index == 0 || day < event.end {
+                all.append(AgendaItem(source: .external("\(event.id)-\(index)"), category: .external, date: day,
+                                      end: event.isAllDay || !calendar.isDate(event.start, inSameDayAs: event.end) ? nil : event.end,
+                                      isAllDay: event.isAllDay || index > 0, title: event.title,
+                                      detail: event.calendarName, isTentative: event.isTentative))
+                guard let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day)) else { break }
+                day = next
+                if day >= event.end { break }
+            }
         }
         for project in library.projects {
             let name = project.clientID.flatMap { names[$0] }
