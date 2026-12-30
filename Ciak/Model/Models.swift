@@ -129,6 +129,33 @@ enum SketchStatus: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - Portale clienti
+
+struct PortalRecord: Codable, Hashable {
+    /// Riassunto dell'ultimo invio: se cambia, il portale va aggiornato.
+    var digest: String
+    var version: Int
+    var previewPath: String?
+    var finalFile: String?
+}
+
+struct PortalFeedback: Codable, Hashable, Identifiable {
+    var id: UUID
+    var version: Int
+    var isApproval: Bool
+    var comment: String
+    var author: String
+    var date: Date
+}
+
+/// Qualcosa da togliere dal portale. Resta in lista finché il server non conferma.
+struct PortalDeletion: Codable, Hashable {
+    enum Kind: String, Codable { case post, client }
+    var kind: Kind
+    var id: UUID
+    var previewPath: String?
+}
+
 // MARK: - Sketch
 
 /// Nell'interfaccia è la "clip": il video finito che nascerà da più riprese.
@@ -145,9 +172,27 @@ struct Sketch: Identifiable, Codable, Hashable {
     var driveLink: String? = nil
     var sentAt: Date? = nil
 
+    // Programmazione e portale clienti.
+    var publishAt: Date? = nil
+    var platform: String = ""
+    var caption: String = ""
+    /// Il video montato, in Documents/Finals.
+    var finalFile: String? = nil
+    var isOnPortal: Bool = false
+    /// Ciò che il portale ha davvero in questo momento. Nil se il contenuto non è online.
+    var portal: PortalRecord? = nil
+    var feedback: [PortalFeedback] = []
+
     enum CodingKeys: String, CodingKey {
         case id, title, notes, script, createdAt, status, clips
         case driveFolderID, driveNotesID, driveLink, sentAt
+        case publishAt, platform, caption, finalFile, isOnPortal, portal, feedback
+    }
+
+    /// La risposta del cliente alla versione che è online adesso.
+    var currentAnswer: PortalFeedback? {
+        guard let portal else { return nil }
+        return feedback.filter { $0.version == portal.version }.max { $0.date < $1.date }
     }
 
     var totalDuration: Double { clips.reduce(0) { $0 + $1.duration } }
@@ -171,6 +216,13 @@ extension Sketch {
         driveNotesID = try c.decodeIfPresent(String.self, forKey: .driveNotesID)
         driveLink = try c.decodeIfPresent(String.self, forKey: .driveLink)
         sentAt = try c.decodeIfPresent(Date.self, forKey: .sentAt)
+        publishAt = try c.decodeIfPresent(Date.self, forKey: .publishAt)
+        platform = try c.decodeIfPresent(String.self, forKey: .platform) ?? ""
+        caption = try c.decodeIfPresent(String.self, forKey: .caption) ?? ""
+        finalFile = try c.decodeIfPresent(String.self, forKey: .finalFile)
+        isOnPortal = try c.decodeIfPresent(Bool.self, forKey: .isOnPortal) ?? false
+        portal = try c.decodeIfPresent(PortalRecord.self, forKey: .portal)
+        feedback = try c.decodeIfPresent([PortalFeedback].self, forKey: .feedback) ?? []
 
         if let saved = try c.decodeIfPresent(SketchStatus.self, forKey: .status) {
             status = saved
@@ -261,6 +313,8 @@ struct LibraryFile: Codable {
     var version: Int = 2
     var clients: [Client] = []
     var projects: [Project] = []
+    /// Opzionale: manca negli archivi scritti prima del portale.
+    var portalDeletions: [PortalDeletion]? = nil
 
     static func decode(_ data: Data) throws -> LibraryFile {
         let decoder = JSONDecoder()
@@ -320,6 +374,20 @@ enum Formatters {
         let f = DateFormatter()
         f.locale = Locale(identifier: "it_IT")
         f.dateFormat = "d MMM yyyy"
+        return f
+    }()
+
+    static let weekday: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "EEEE d MMMM"
+        return f
+    }()
+
+    static let hour: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "HH:mm"
         return f
     }()
 

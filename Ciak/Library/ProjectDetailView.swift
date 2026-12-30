@@ -314,6 +314,11 @@ struct SketchCard: View {
 
                 HStack(spacing: 5) {
                     TechChip(text: sketch.status.label, icon: sketch.status.icon, tint: sketch.status.tint)
+                    if let answer = sketch.currentAnswer {
+                        TechChip(text: answer.isApproval ? "ok" : "modifiche",
+                                 icon: answer.isApproval ? "hand.thumbsup.fill" : "text.bubble.fill",
+                                 tint: answer.isApproval ? Ink.good : Ink.gold)
+                    }
                     TechChip(text: "\(sketch.clips.count)", icon: "film", tint: accent)
                     if sketch.selectsCount > 0 {
                         TechChip(text: "\(sketch.selectsCount)", icon: "star.fill", tint: Ink.gold)

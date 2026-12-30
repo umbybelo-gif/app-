@@ -9,6 +9,7 @@ final class LibraryStore {
 
     private(set) var clients: [Client] = []
     private(set) var projects: [Project] = []
+    private(set) var portalDeletions: [PortalDeletion] = []
     var loadError: String?
 
     /// L'indice esiste ma non si legge. Finché è vero non si scrive e non si cancella nulla:
@@ -21,6 +22,7 @@ final class LibraryStore {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
     static var mediaDirectory: URL { documents.appendingPathComponent("Media", isDirectory: true) }
+    static var finalsDirectory: URL { documents.appendingPathComponent("Finals", isDirectory: true) }
     static var thumbsDirectory: URL { documents.appendingPathComponent("Thumbs", isDirectory: true) }
     static var libraryFile: URL { documents.appendingPathComponent("library.json") }
     static var backupFile: URL { documents.appendingPathComponent("library.backup.json") }
@@ -43,7 +45,7 @@ final class LibraryStore {
     }
 
     private func createDirectories() {
-        for dir in [Self.mediaDirectory, Self.thumbsDirectory] {
+        for dir in [Self.mediaDirectory, Self.finalsDirectory, Self.thumbsDirectory] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }
@@ -69,9 +71,12 @@ final class LibraryStore {
     private func apply(_ file: LibraryFile) {
         clients = file.clients
         projects = file.projects
+        portalDeletions = file.portalDeletions ?? []
     }
 
-    var snapshot: LibraryFile { LibraryFile(clients: clients, projects: projects) }
+    var snapshot: LibraryFile {
+        LibraryFile(clients: clients, projects: projects, portalDeletions: portalDeletions)
+    }
 
     private func save() {
         guard !isLoadBlocked else { return }
@@ -190,6 +195,7 @@ final class LibraryStore {
     func deleteClient(_ id: UUID) {
         for i in projects.indices where projects[i].clientID == id { projects[i].clientID = nil }
         clients.removeAll { $0.id == id }
+        portalDeletions.append(PortalDeletion(kind: .client, id: id))
         save()
     }
 
@@ -245,6 +251,7 @@ final class LibraryStore {
         guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
         for sketch in projects[i].sketches {
             for clip in sketch.clips { removeFiles(for: clip) }
+            discardOutput(of: sketch)
         }
         projects.remove(at: i)
         save()
@@ -298,6 +305,7 @@ final class LibraryStore {
     func deleteSketch(_ target: RecordingTarget) {
         guard let (p, s) = indexes(for: target) else { return }
         for clip in projects[p].sketches[s].clips { removeFiles(for: clip) }
+        discardOutput(of: projects[p].sketches[s])
         projects[p].sketches.remove(at: s)
         save()
     }
@@ -411,6 +419,54 @@ final class LibraryStore {
     private func removeFiles(for clip: Clip) {
         try? FileManager.default.removeItem(at: url(for: clip))
         try? FileManager.default.removeItem(at: Thumbnailer.cacheURL(for: clip.id))
+    }
+
+    // MARK: Contenuto finale e portale
+
+    static func finalURL(_ name: String) -> URL { finalsDirectory.appendingPathComponent(name) }
+
+    /// Copia il video montato nell'archivio. Il precedente viene sostituito.
+    func setFinal(from source: URL, for target: RecordingTarget) throws {
+        guard let old = sketch(target) else { return }
+        let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
+        let name = "\(UUID().uuidString).\(ext)"
+        try FileManager.default.copyItem(at: source, to: Self.finalURL(name))
+        editSketch(target) { $0.finalFile = name }
+        if let previous = old.finalFile { try? FileManager.default.removeItem(at: Self.finalURL(previous)) }
+    }
+
+    func removeFinal(of target: RecordingTarget) {
+        guard let name = sketch(target)?.finalFile else { return }
+        editSketch(target) { $0.finalFile = nil }
+        try? FileManager.default.removeItem(at: Self.finalURL(name))
+    }
+
+    /// Una clip eliminata qui deve sparire anche dal portale.
+    private func discardOutput(of sketch: Sketch) {
+        if let name = sketch.finalFile { try? FileManager.default.removeItem(at: Self.finalURL(name)) }
+        if sketch.isOnPortal || sketch.portal != nil {
+            portalDeletions.append(PortalDeletion(kind: .post, id: sketch.id, previewPath: sketch.portal?.previewPath))
+        }
+    }
+
+    func portalDeleted(_ deletion: PortalDeletion) {
+        portalDeletions.removeAll { $0 == deletion }
+        save()
+    }
+
+    /// Aggiorna le risposte dei clienti; salva solo se è cambiato qualcosa.
+    func setFeedback(_ all: [UUID: [PortalFeedback]]) {
+        var changed = false
+        for p in projects.indices {
+            for s in projects[p].sketches.indices where projects[p].sketches[s].portal != nil {
+                let new = all[projects[p].sketches[s].id] ?? []
+                if projects[p].sketches[s].feedback != new {
+                    projects[p].sketches[s].feedback = new
+                    changed = true
+                }
+            }
+        }
+        if changed { save() }
     }
 
     // MARK: Statistiche

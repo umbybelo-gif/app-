@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Area clienti</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="config.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<noscript>Per entrare serve JavaScript attivo.</noscript>
+
+<main id="login" class="login" hidden>
+  <p class="studio"></p>
+  <h1>Area clienti</h1>
+  <form id="email-form">
+    <label for="email">La tua email</label>
+    <input id="email" type="email" autocomplete="email" required maxlength="254">
+    <button class="primary">Inviami il codice</button>
+  </form>
+  <form id="code-form" hidden>
+    <p id="code-hint"></p>
+    <label for="code">Codice</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,14}" required maxlength="14">
+    <label class="check"><input id="remember" type="checkbox"> Resta collegato su questo dispositivo</label>
+    <button class="primary">Entra</button>
+    <button type="button" id="back" class="link">Usa un'altra email</button>
+  </form>
+  <p id="login-message" role="alert"></p>
+</main>
+
+<div id="portal" hidden>
+  <header>
+    <div>
+      <p class="studio"></p>
+      <h1 id="client-name"></h1>
+      <select id="client-select" aria-label="Cliente" hidden></select>
+    </div>
+    <button id="logout" class="link">Esci</button>
+  </header>
+  <main>
+    <p id="notice" role="status"></p>
+    <section id="todo-section" hidden>
+      <h2>Aspettano la tua risposta</h2>
+      <div id="todo" class="list"></div>
+    </section>
+    <section aria-label="Calendario">
+      <div class="month">
+        <h2 id="month-name"></h2>
+        <button id="prev" aria-label="Mese precedente">‹</button>
+        <button id="next" aria-label="Mese successivo">›</button>
+      </div>
+      <div id="calendar"></div>
+      <div id="month-list" class="list"></div>
+    </section>
+    <section id="undated-section" hidden>
+      <h2>Senza data</h2>
+      <div id="undated" class="list"></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="detail" aria-labelledby="detail-title">
+  <button id="close" class="close" aria-label="Chiudi">×</button>
+  <div id="video"></div>
+  <div class="detail-body">
+    <p id="detail-meta" class="meta"></p>
+    <h2 id="detail-title"></h2>
+    <p id="detail-caption" class="caption"></p>
+    <div id="history"></div>
+    <form id="feedback">
+      <button type="button" id="approve" class="primary">Approva</button>
+      <label for="comment">Oppure scrivi cosa cambiare</label>
+      <textarea id="comment" rows="3" maxlength="2000"></textarea>
+      <button type="submit">Chiedi modifiche</button>
+      <p id="feedback-message" role="alert"></p>
+    </form>
+  </div>
+</dialog>
+</body>
+</html>

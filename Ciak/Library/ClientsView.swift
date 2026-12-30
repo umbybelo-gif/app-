@@ -6,6 +6,7 @@ enum Route: Hashable {
     case day(UUID)
     case unassigned
     case payments
+    case calendar
 }
 
 /// Schermata iniziale: i clienti.
@@ -56,12 +57,15 @@ struct ClientsView: View {
                 case .day(let id): ProjectDetailView(projectID: id)
                 case .unassigned: UnassignedView()
                 case .payments: PaymentsView()
+                case .calendar: CalendarView()
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
         }
         .sheet(isPresented: $addingClient) { ClientEditSheet(existing: nil) }
-        .safeAreaInset(edge: .top, spacing: 0) { DeliveryBanner() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) { DeliveryBanner(); PortalBanner() }
+        }
         .tint(Ink.accent)
     }
 
@@ -77,6 +81,13 @@ struct ClientsView: View {
                 .padding(.top, 40)
         }
 
+        if !store.clients.isEmpty {
+            NavigationLink(value: Route.calendar) {
+                shortcut(icon: "calendar", title: "Calendario contenuti",
+                         value: "\(CalendarView.upcoming(in: store).count)", tint: Ink.accent)
+            }
+            .buttonStyle(.plain)
+        }
         if store.totalDueCents > 0 {
             NavigationLink(value: Route.payments) {
                 shortcut(icon: "eurosign.circle.fill", title: "Da incassare",

@@ -70,7 +70,8 @@ final class AuthManager {
         let hasData = fm.fileExists(atPath: LibraryStore.libraryFile.path)
             || !((try? fm.contentsOfDirectory(atPath: LibraryStore.mediaDirectory.path)) ?? []).isEmpty
         if !hasData {
-            for account in [Self.credentialAccount, GoogleAuth.refreshAccount, DeliveryManager.telegramAccount] {
+            for account in [Self.credentialAccount, GoogleAuth.refreshAccount, DeliveryManager.telegramAccount,
+                            PortalManager.sessionAccount] {
                 Keychain.delete(account: account)
             }
         }

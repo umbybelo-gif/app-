@@ -216,6 +216,11 @@ scuro anche nei fogli di sistema e nella schermata di avvio.
 Per ogni pacchetto: nome, importo, data, pagato sì/no e quando. "Da incassare" mostra il totale e chi
 deve pagare. È un promemoria: nessuna fattura.
 
+### Calendario e portale clienti
+Ogni clip ha data, piattaforma, testo del post e video montato. "Calendario contenuti" li mostra per tutti
+i clienti. Con "Visibile al cliente" la clip compare nel suo portale web privato, dove può approvare o
+chiedere modifiche. Come attivarlo: `Portale/LEGGIMI.md`.
+
 ### Invio al montaggio
 Il tasto con l'aeroplanino carica le riprese (tutte o solo le buone) su Google Drive in
 `Ciak/Cliente/Giornata/Clip`, con un file `ISTRUZIONI.txt`, e manda l'avviso con il link su Telegram.
@@ -273,6 +278,7 @@ Ciak/
   Model/                   Client, Project (giornata), Sketch (clip), Clip (ripresa) e l'archivio su disco (JSON + file)
   Camera/                  sessione AVFoundation, impostazioni, controlli manuali, UI di ripresa
   Delivery/                Google Drive, Telegram, copia dell'archivio
+  Portal/                  portale clienti e calendario
   Library/                 clienti, giornate, clip, dettaglio clip, impostazioni
   Export/                  condivisione, salvataggio in Foto, archivio .zip
   Common/                  miniature e componenti riutilizzabili

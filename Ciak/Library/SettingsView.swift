@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var cleanupResult: String?
     @State private var checking = false
     @Environment(DeliveryManager.self) private var delivery
+    @Environment(PortalManager.self) private var portal
 
     var body: some View {
         NavigationStack {
@@ -26,6 +27,12 @@ struct SettingsView: View {
                             Text("Invio al montaggio")
                         } icon: { Image(systemName: "paperplane") }
                         .badge(delivery.google.isConnected ? "Collegato" : "Da collegare")
+                    }
+                    NavigationLink {
+                        PortalSettingsView()
+                    } label: {
+                        Label("Portale clienti", systemImage: "globe")
+                            .badge(portal.isConnected ? "Collegato" : "Da collegare")
                     }
                 }
 

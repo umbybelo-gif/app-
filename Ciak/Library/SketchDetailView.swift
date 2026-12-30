@@ -84,6 +84,8 @@ struct SketchDetailView: View {
             VStack(alignment: .leading, spacing: 16) {
                 hero(sketch)
 
+                ContentCard(target: target, sketch: sketch)
+
                 if let link = sketch.driveLink { deliveryCard(sketch, link: link) }
 
                 if !sketch.script.isEmpty {

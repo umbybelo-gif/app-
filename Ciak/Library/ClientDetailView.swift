@@ -12,6 +12,7 @@ struct ClientDetailView: View {
     @State private var editingPackage: ServicePackage?
     @State private var confirmDelete = false
     @State private var showArchived = false
+    @State private var showPortal = false
 
     private var client: Client? { store.client(clientID) }
 
@@ -50,7 +51,7 @@ struct ClientDetailView: View {
             }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("Le giornate e i video restano, sotto “Giornate da assegnare”.")
+            Text("Le giornate e i video restano, sotto “Giornate da assegnare”. Il cliente perde l'accesso al portale.")
         }
     }
 
@@ -74,6 +75,19 @@ struct ClientDetailView: View {
                 Button { addingPackage = true } label: { Label("Nuovo pacchetto", systemImage: "plus") }
                     .buttonStyle(OutlineButtonStyle())
 
+                Button { showPortal = true } label: {
+                    HStack {
+                        Label("Accesso al portale", systemImage: "person.badge.key")
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.text)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Ink.faint)
+                    }
+                    .padding(16)
+                    .card(radius: 14)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
                 SectionHeader(title: "Giornate", trailing: "\(days.count)")
                     .padding(.top, 8)
                 DayList(projects: days.filter { showArchived || !$0.isArchived })
@@ -92,6 +106,7 @@ struct ClientDetailView: View {
         .sheet(isPresented: $addingDay) { DayEditSheet(existing: nil, clientID: clientID) }
         .background {
             // Su viste diverse, così ogni foglio ha il suo punto di partenza.
+            Color.clear.sheet(isPresented: $showPortal) { PortalAccessView(client: client) }
             Color.clear.sheet(isPresented: $addingPackage) { PackageEditSheet(clientID: clientID, existing: nil) }
             Color.clear.sheet(item: $editingPackage) { PackageEditSheet(clientID: clientID, existing: $0) }
         }

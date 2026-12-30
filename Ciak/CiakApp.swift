@@ -5,6 +5,7 @@ struct CiakApp: App {
     @State private var store: LibraryStore
     @State private var auth: AuthManager
     @State private var delivery: DeliveryManager
+    @State private var portal: PortalManager
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -14,6 +15,7 @@ struct CiakApp: App {
         _store = State(initialValue: store)
         _auth = State(initialValue: AuthManager())
         _delivery = State(initialValue: DeliveryManager(store: store))
+        _portal = State(initialValue: PortalManager(store: store))
     }
 
     var body: some Scene {
@@ -22,11 +24,13 @@ struct CiakApp: App {
                 .environment(store)
                 .environment(auth)
                 .environment(delivery)
+                .environment(portal)
                 // L'app vive al buio: è pensata per il set e per la sala montaggio.
                 .preferredColorScheme(.dark)
                 .tint(Ink.accent)
                 .onChange(of: scenePhase) { _, phase in
                     auth.handleScenePhase(phase)
+                    if phase == .active { portal.sync() }
                 }
         }
     }

@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 /// Cornice comune dei fogli di modifica.
-private struct EditSheet<Content: View>: View {
+struct EditSheet<Content: View>: View {
     let title: String
     let canSave: Bool
     let onSave: () -> Void
