@@ -120,6 +120,16 @@ struct ProjectDetailView: View {
                                 StatusMenu(target: RecordingTarget(projectID: projectID, sketchID: sketch.id),
                                            status: sketch.status)
 
+                                Menu {
+                                    ForEach(otherDays) { day in
+                                        Button("\(day.name), \(Formatters.day.string(from: day.shootDate))") {
+                                            store.moveSketch(RecordingTarget(projectID: projectID, sketchID: sketch.id),
+                                                             to: day.id)
+                                        }
+                                    }
+                                } label: { Label("Sposta in un'altra giornata", systemImage: "folder") }
+                                .disabled(otherDays.isEmpty)
+
                                 if index > 0 {
                                     Button {
                                         store.moveSketches(in: projectID,
@@ -164,9 +174,17 @@ struct ProjectDetailView: View {
         .band(accent)
     }
 
+    private var otherDays: [Project] {
+        store.projects(of: project?.clientID).filter { $0.id != projectID && !$0.isPlanning && !$0.isArchived }
+    }
+
     private func summary(_ project: Project) -> String {
-        var parts = [Formatters.weekday.string(from: project.shootDate),
-                     Formatters.count(project.clipCount, "ripresa", "riprese")]
+        var parts = [Formatters.count(project.clipCount, "ripresa", "riprese")]
+        if !project.isPlanning {
+            var day = Formatters.weekday.string(from: project.shootDate)
+            if project.hasTime { day += " alle \(Formatters.hour.string(from: project.shootDate))" }
+            parts.insert(day, at: 0)
+        }
         if project.totalDuration > 0 { parts.append(Formatters.duration(project.totalDuration)) }
         if project.toShootCount > 0 { parts.append("\(project.toShootCount) da girare") }
         return parts.joined(separator: ", ")

@@ -145,6 +145,31 @@ final class AuthManager {
         return nil
     }
 
+    // MARK: Area riservata
+
+    /// I pagamenti chiedono una conferma in più, anche con l'app già aperta.
+    /// Si richiudono uscendo da quella parte, bloccando l'app o lasciandola.
+    private(set) var isPrivateOpen = false
+
+    func closePrivate() { if isPrivateOpen { isPrivateOpen = false } }
+
+    func openPrivate(password: String) -> Bool {
+        guard let credential = storedCredential,
+              PasswordHasher.verify(password: password, against: credential) else { return false }
+        isPrivateOpen = true
+        return true
+    }
+
+    @MainActor
+    func openPrivateWithBiometrics() async {
+        guard biometricsEnabled, biometricsAvailable else { return }
+        let context = LAContext()
+        context.localizedCancelTitle = "Usa la password"
+        let ok = try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
+                                                   localizedReason: "Apri l'area riservata")
+        if ok == true { isPrivateOpen = true }
+    }
+
     // MARK: Sblocco
 
     @discardableResult
@@ -194,6 +219,7 @@ final class AuthManager {
         guard hasCredential else { return }
         phase = .locked
         errorMessage = nil
+        closePrivate()
         offersBiometricsOnAppear = !manual
     }
 
@@ -212,6 +238,7 @@ final class AuthManager {
             isObscured = isUnlocked
         case .background:
             isObscured = isUnlocked
+            closePrivate()
             // Tornando da fuori l'app la biometria torna a proporsi da sola.
             offersBiometricsOnAppear = true
             if backgroundedAt == nil { backgroundedAt = Date() }

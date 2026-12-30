@@ -78,7 +78,7 @@ struct ContentEditSheet: View {
     @State private var importing = false
     @State private var message: String?
 
-    private static let platforms = ["Instagram", "TikTok", "YouTube", "Facebook", "LinkedIn"]
+    static let platforms = ["Instagram", "TikTok", "YouTube", "Facebook", "LinkedIn"]
 
     init(target: RecordingTarget, sketch: Sketch) {
         self.target = target
@@ -123,7 +123,7 @@ struct ContentEditSheet: View {
                 Toggle("Visibile al cliente", isOn: $isOnPortal).disabled(!hasClient)
             } footer: {
                 Text(hasClient
-                     ? "Vanno online titolo, data, piattaforma, testo, stato e anteprima. Copione, note e pagamenti no."
+                     ? "Vanno online titolo, data, piattaforma, testo, stato e anteprima. Tutto il resto rimane nell'app."
                      : "Prima assegna la giornata a un cliente.")
             }
         }
@@ -159,100 +159,6 @@ struct ContentEditSheet: View {
             $0.isOnPortal = isOnPortal && hasClient
         }
         portal.sync()
-    }
-}
-
-// MARK: - Calendario
-
-struct CalendarView: View {
-    @Environment(LibraryStore.self) private var store
-    @State private var showPast = false
-
-    struct Entry: Identifiable {
-        var target: RecordingTarget
-        var sketch: Sketch
-        var client: String
-        var date: Date
-        var id: UUID { sketch.id }
-    }
-
-    static func entries(in store: LibraryStore) -> [Entry] {
-        store.projects.flatMap { project in
-            project.sketches.compactMap { sketch in
-                sketch.publishAt.map {
-                    Entry(target: RecordingTarget(projectID: project.id, sketchID: sketch.id), sketch: sketch,
-                          client: store.client(project.clientID)?.name ?? "Senza cliente", date: $0)
-                }
-            }
-        }
-        .sorted { $0.date < $1.date }
-    }
-
-    static func upcoming(in store: LibraryStore) -> [Entry] {
-        let today = Calendar.current.startOfDay(for: Date())
-        return entries(in: store).filter { $0.date >= today }
-    }
-
-    private var days: [(day: Date, entries: [Entry])] {
-        let list = showPast ? Self.entries(in: store) : Self.upcoming(in: store)
-        return Dictionary(grouping: list) { Calendar.current.startOfDay(for: $0.date) }
-            .sorted { $0.key < $1.key }
-            .map { (day: $0.key, entries: $0.value) }
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                if days.isEmpty {
-                    EmptyStateView(title: "Niente in programma",
-                                   message: "Apri una clip e tocca “Pubblicazione” per darle una data.")
-                }
-                ForEach(days, id: \.day) { group in
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionHeader(title: Formatters.weekday.string(from: group.day))
-                        ForEach(group.entries) { entry in row(entry) }
-                    }
-                }
-                Button(showPast ? "Nascondi i giorni passati" : "Mostra i giorni passati") { showPast.toggle() }
-                    .font(.system(size: 13)).foregroundStyle(Ink.dim)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
-        }
-        .screen()
-        .navigationTitle("Calendario")
-        .navigationBarTitleDisplayMode(.inline)
-        .darkNavigationBar()
-    }
-
-    private func row(_ entry: Entry) -> some View {
-        NavigationLink { SketchDetailView(target: entry.target) } label: {
-            HStack(spacing: 12) {
-                Text(Formatters.hour.string(from: entry.date))
-                    .font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(Ink.accent)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.sketch.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.text)
-                    Text(entry.sketch.platform.isEmpty ? entry.client : "\(entry.client), \(entry.sketch.platform)")
-                        .font(.system(size: 12)).foregroundStyle(Ink.dim)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: icon(entry.sketch)).foregroundStyle(tint(entry.sketch))
-            }
-            .padding(14)
-            .card(radius: 14)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func icon(_ sketch: Sketch) -> String {
-        guard let answer = sketch.currentAnswer else { return sketch.status.icon }
-        return answer.isApproval ? "hand.thumbsup.fill" : "text.bubble.fill"
-    }
-
-    private func tint(_ sketch: Sketch) -> Color {
-        guard let answer = sketch.currentAnswer else { return sketch.status.tint }
-        return answer.isApproval ? Ink.good : Ink.gold
     }
 }
 

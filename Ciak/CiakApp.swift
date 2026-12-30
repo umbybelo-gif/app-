@@ -53,7 +53,7 @@ struct RootView: View {
                 if store.isLoadBlocked {
                     RecoveryView().transition(.opacity)
                 } else {
-                    ClientsView().transition(.opacity)
+                    MainView().transition(.opacity)
                 }
             }
 

@@ -9,6 +9,8 @@ final class LibraryStore {
 
     private(set) var clients: [Client] = []
     private(set) var projects: [Project] = []
+    private(set) var appointments: [Appointment] = []
+    private(set) var todos: [TodoItem] = []
     private(set) var portalDeletions: [PortalDeletion] = []
     var loadError: String?
 
@@ -73,10 +75,13 @@ final class LibraryStore {
         clients = file.clients
         projects = file.projects
         portalDeletions = file.portalDeletions ?? []
+        appointments = file.appointments ?? []
+        todos = file.todos ?? []
     }
 
     var snapshot: LibraryFile {
-        LibraryFile(clients: clients, projects: projects, portalDeletions: portalDeletions)
+        LibraryFile(clients: clients, projects: projects, portalDeletions: portalDeletions,
+                    appointments: appointments, todos: todos)
     }
 
     private func save() {
@@ -196,6 +201,8 @@ final class LibraryStore {
     func deleteClient(_ id: UUID) {
         for i in projects.indices where projects[i].clientID == id { projects[i].clientID = nil }
         if let photo = client(id)?.photoFile { removePhoto(photo) }
+        for i in appointments.indices where appointments[i].clientID == id { appointments[i].clientID = nil }
+        for i in todos.indices where todos[i].clientID == id { todos[i].clientID = nil }
         clients.removeAll { $0.id == id }
         portalDeletions.append(PortalDeletion(kind: .client, id: id))
         save()
@@ -229,6 +236,62 @@ final class LibraryStore {
     }
 
     var totalDueCents: Int { clients.reduce(0) { $0 + $1.dueCents } }
+
+    // MARK: Appuntamenti e cose da fare
+
+    func saveAppointment(_ appointment: Appointment) {
+        if let i = appointments.firstIndex(where: { $0.id == appointment.id }) {
+            appointments[i] = appointment
+        } else {
+            appointments.append(appointment)
+        }
+        save()
+    }
+
+    func deleteAppointment(_ id: UUID) {
+        appointments.removeAll { $0.id == id }
+        save()
+    }
+
+    func saveTodo(_ todo: TodoItem) {
+        if let i = todos.firstIndex(where: { $0.id == todo.id }) { todos[i] = todo } else { todos.append(todo) }
+        save()
+    }
+
+    func toggleTodo(_ id: UUID) {
+        guard let i = todos.firstIndex(where: { $0.id == id }) else { return }
+        todos[i].doneAt = todos[i].doneAt == nil ? Date() : nil
+        save()
+    }
+
+    func deleteTodo(_ id: UUID) {
+        todos.removeAll { $0.id == id }
+        save()
+    }
+
+    func deleteCompletedTodos() {
+        todos.removeAll { $0.isDone }
+        save()
+    }
+
+    /// Mette in calendario un contenuto prima ancora di girarlo.
+    func planRelease(title: String, clientID: UUID?, date: Date, platform: String) {
+        let folder = projects.first { $0.isPlanning && $0.clientID == clientID }
+            ?? addProject(name: "Contenuti programmati", clientID: clientID)
+        editProject(folder.id) {
+            $0.isPlanning = true
+            $0.sketches.insert(Sketch(title: title, publishAt: date, platform: platform), at: 0)
+        }
+    }
+
+    /// Sposta una clip, con riprese e programmazione, in un'altra giornata.
+    func moveSketch(_ target: RecordingTarget, to projectID: UUID) {
+        guard target.projectID != projectID, let (p, s) = indexes(for: target),
+              let destination = projects.firstIndex(where: { $0.id == projectID }) else { return }
+        let sketch = projects[p].sketches.remove(at: s)
+        projects[destination].sketches.insert(sketch, at: 0)
+        save()
+    }
 
     // MARK: Progetti
 

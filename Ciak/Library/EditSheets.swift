@@ -256,38 +256,40 @@ struct DayEditSheet: View {
     @Environment(LibraryStore.self) private var store
     @State private var name: String
     @State private var date: Date
+    @State private var hasTime: Bool
     @State private var clientID: UUID?
 
-    init(existing: Project?, clientID: UUID?) {
+    init(existing: Project?, clientID: UUID?, day: Date = Date()) {
         self.existing = existing
         _name = State(initialValue: existing?.name ?? "")
-        _date = State(initialValue: existing?.shootDate ?? Date())
+        _date = State(initialValue: existing?.shootDate ?? AppointmentEditSheet.suggestedStart(on: day))
+        _hasTime = State(initialValue: existing?.hasTime ?? false)
         _clientID = State(initialValue: clientID)
     }
+
+    private var isPlanning: Bool { existing?.isPlanning ?? false }
 
     var body: some View {
         EditSheet(title: existing == nil ? "Nuova giornata" : "Modifica giornata", canSave: true, onSave: save) {
             Section {
                 TextField("Nome, es. Studio o Esterni", text: $name)
-                DatePicker("Data", selection: $date, displayedComponents: .date)
-                Picker("Cliente", selection: $clientID) {
-                    Text("Nessuno").tag(UUID?.none)
-                    ForEach(store.clients) { client in Text(client.name).tag(UUID?.some(client.id)) }
+                if !isPlanning {
+                    DatePicker("Data", selection: $date, displayedComponents: hasTime ? [.date, .hourAndMinute] : .date)
+                    Toggle("Con orario", isOn: $hasTime)
                 }
+                ClientPicker(selection: $clientID)
             }
         }
     }
 
     private func save() {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let existing {
-            store.editProject(existing.id) { project in
-                if !clean.isEmpty { project.name = clean }
-                project.shootDate = date
-                project.clientID = clientID
-            }
-        } else {
-            store.addProject(name: clean, clientID: clientID, shootDate: date)
+        let id = existing?.id ?? store.addProject(name: clean, clientID: clientID, shootDate: date).id
+        store.editProject(id) { project in
+            if !clean.isEmpty { project.name = clean }
+            project.shootDate = date
+            project.hasTime = hasTime
+            project.clientID = clientID
         }
     }
 }

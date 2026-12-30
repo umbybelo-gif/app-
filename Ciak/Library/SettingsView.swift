@@ -36,6 +36,10 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    NavigationLink(value: Route.payments) { Label("Area riservata", systemImage: "lock") }
+                }
+
                 Section("Sicurezza") {
                     if auth.biometricsAvailable {
                         Toggle(isOn: Binding(get: { auth.biometricsEnabled },
@@ -94,6 +98,8 @@ struct SettingsView: View {
                 }
             }
             .darkForm()
+            .routes()
+            .onAppear { auth.closePrivate() }
             .navigationTitle("Impostazioni")
             .navigationBarTitleDisplayMode(.inline)
             .darkNavigationBar()

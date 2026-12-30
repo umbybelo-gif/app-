@@ -196,6 +196,11 @@ come pezzi di nastro. Il colore ha sempre un significato: ogni cliente ha il suo
 incassare e riprese buone, il **rosso** è registrazione o pagamento scaduto. Le regole sono in
 `Ciak/Common/Theme.swift`. L'interfaccia è sempre scura.
 
+### Agenda
+La prima pagina riunisce tutto: calendario a settimana o mese, appuntamenti, giornate di riprese, uscite dei
+contenuti, ciò che aspetta te e la lista delle cose da fare. Ogni cliente ha il suo colore. Il telefono avvisa
+prima degli appuntamenti, alle uscite e alle 9 per le cose da fare con una data.
+
 ### Clienti e organizzazione
 - **Clienti** con foto, referente, settore, telefono, email, indirizzo, Instagram, TikTok, sito e note
   private. Da lì chiami, scrivi su WhatsApp o apri il profilo Instagram.
@@ -206,13 +211,15 @@ incassare e riprese buone, il **rosso** è registrazione o pagamento scaduto. Le
 - **Riprese** numerate da sole, con nota e stella "buona".
 
 ### Pagamenti
+Stanno nell'**Area riservata**, che si apre solo con Face ID o password, anche ad app già aperta: dal menu ⋯
+di un cliente vedi se ha pagato, dalle impostazioni il quadro di tutti. Nel resto dell'app i soldi non compaiono.
+
 Per ogni pacchetto: cosa comprende, importo, scadenza e pagamenti ricevuti, con data e metodo. L'app calcola
-da sola acconto, saldo e scaduto. "Da incassare" mostra scaduti, prossime scadenze e incassi degli ultimi mesi.
+da sola acconto, saldo e scaduto. Il quadro generale mostra scaduti, prossime scadenze e incassi degli ultimi mesi.
 Da un pacchetto puoi preparare un promemoria WhatsApp o ripeterlo il mese dopo. Nessuna fattura.
 
 ### Calendario e portale clienti
-Ogni clip ha data, piattaforma, testo del post e video montato. "Calendario contenuti" li mostra per tutti
-i clienti. Con "Visibile al cliente" la clip compare nel suo portale web privato, dove può approvare o
+Ogni clip ha data, piattaforma, testo del post e video montato. Li ritrovi nell'agenda. Con "Visibile al cliente" la clip compare nel suo portale web privato, dove può approvare o
 chiedere modifiche. Come attivarlo: `Portale/LEGGIMI.md`.
 
 ### Invio al montaggio
@@ -273,6 +280,7 @@ Ciak/
   Camera/                  sessione AVFoundation, impostazioni, controlli manuali, UI di ripresa
   Delivery/                Google Drive, Telegram, copia dell'archivio
   Portal/                  portale clienti e calendario
+  Home/                    agenda, cose da fare, avvisi
   Library/                 clienti, giornate, clip, dettaglio clip, impostazioni
   Export/                  condivisione, salvataggio in Foto, archivio .zip
   Common/                  miniature e componenti riutilizzabili

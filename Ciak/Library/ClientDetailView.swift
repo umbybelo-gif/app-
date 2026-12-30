@@ -4,20 +4,23 @@ import UIKit
 
 struct ClientDetailView: View {
     private enum Tab: String, CaseIterable, Identifiable {
-        case work = "Lavoro", payments = "Pagamenti", contact = "Contatto"
+        case work = "Lavoro", agenda = "Agenda", contact = "Contatto"
         var id: String { rawValue }
     }
 
     let clientID: UUID
     @Environment(LibraryStore.self) private var store
+    @Environment(AuthManager.self) private var auth
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
     @State private var tab = Tab.work
     @State private var editingClient = false
     @State private var addingDay = false
-    @State private var addingPackage = false
+    @State private var addingAppointment = false
+    @State private var addingRelease = false
     @State private var showPortal = false
+    @State private var showAdmin = false
     @State private var confirmDelete = false
     @State private var showArchived = false
 
@@ -41,6 +44,7 @@ struct ClientDetailView: View {
                 Menu {
                     Button { editingClient = true } label: { Label("Modifica scheda", systemImage: "pencil") }
                     Button { showPortal = true } label: { Label("Accesso al portale", systemImage: "globe") }
+                    Button { showAdmin = true } label: { Label("Area riservata", systemImage: "lock") }
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("Elimina cliente", systemImage: "trash")
                     }
@@ -49,16 +53,18 @@ struct ClientDetailView: View {
                 }
             }
         }
+        .onAppear { auth.closePrivate() }
+        .navigationDestination(isPresented: $showAdmin) { PrivateGate { ClientPaymentsView(clientID: clientID) } }
         .sheet(isPresented: $editingClient) { ClientEditSheet(existing: client) }
         .confirmationDialog("Eliminare la scheda di “\(client?.name ?? "")”?",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Elimina cliente e pagamenti", role: .destructive) {
+            Button("Elimina cliente", role: .destructive) {
                 dismiss()
                 store.deleteClient(clientID)
             }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("Le giornate e i video restano, sotto “Giornate da assegnare”. Il cliente perde l'accesso al portale.")
+            Text("Si cancella la scheda con tutto ciò che contiene. Le giornate e i video restano, sotto “Giornate da assegnare”. Il cliente perde l'accesso al portale.")
         }
     }
 
@@ -72,7 +78,7 @@ struct ClientDetailView: View {
                 tabs
                 switch tab {
                 case .work: work(client)
-                case .payments: payments(client)
+                case .agenda: agenda(client)
                 case .contact: contact(client)
                 }
             }
@@ -83,7 +89,10 @@ struct ClientDetailView: View {
         .background {
             // Su viste diverse, così ogni foglio ha il suo punto di partenza.
             Color.clear.sheet(isPresented: $addingDay) { DayEditSheet(existing: nil, clientID: clientID) }
-            Color.clear.sheet(isPresented: $addingPackage) { PackageEditSheet(clientID: clientID, existing: nil) }
+            Color.clear.sheet(isPresented: $addingAppointment) {
+                AppointmentEditSheet(existing: nil, day: Date(), clientID: clientID)
+            }
+            Color.clear.sheet(isPresented: $addingRelease) { ReleaseSheet(day: Date(), clientID: clientID) }
             Color.clear.sheet(isPresented: $showPortal) { PortalAccessView(client: client) }
         }
     }
@@ -175,37 +184,24 @@ struct ClientDetailView: View {
         Button("Nuova giornata") { addingDay = true }.buttonStyle(AccentButtonStyle())
     }
 
-    // MARK: Pagamenti
+    // MARK: Agenda
 
     @ViewBuilder
-    private func payments(_ client: Client) -> some View {
-        if client.packages.isEmpty {
-            EmptyStateView(title: "Nessun pacchetto",
-                           message: "Segna cosa hai venduto, a quanto e entro quando va pagato. Poi registri acconti e saldo.")
-        } else {
-            let paid = client.packages.reduce(0) { $0 + $1.paidCents }
-            HStack(alignment: .top, spacing: 24) {
-                figure("Da incassare", client.dueCents, client.hasOverdue ? Ink.live : (client.dueCents > 0 ? Ink.gold : Ink.text))
-                figure("Incassato", paid, Ink.text)
-            }
-            VStack(spacing: 0) {
-                ForEach(client.packages) { package in
-                    NavigationLink(value: Route.package(client: clientID, package: package.id)) {
-                        PackageRow(package: package)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+    private func agenda(_ client: Client) -> some View {
+        let agenda = Agenda(store.snapshot, clientID: clientID)
+        let today = agenda.on(Date())
+        let next = agenda.upcoming(after: Date(), days: 365)
+        if today.isEmpty && next.isEmpty {
+            Text("Niente in programma con \(client.name).").font(.system(size: 16)).foregroundStyle(Ink.dim)
         }
-        Button("Nuovo pacchetto") { addingPackage = true }.buttonStyle(AccentButtonStyle())
-    }
-
-    private func figure(_ title: String, _ cents: Int, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 14)).foregroundStyle(Ink.dim)
-            Text(Formatters.euro(cents)).displayFont(36).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6)
+        if !today.isEmpty { AgendaDays(days: [(day: Date(), items: today)]) }
+        AgendaDays(days: next)
+        HStack(spacing: 10) {
+            Button("Appuntamento") { addingAppointment = true }
+            Button("Uscita") { addingRelease = true }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(OutlineButtonStyle())
+        TodoList(clientID: clientID)
     }
 
     // MARK: Contatto

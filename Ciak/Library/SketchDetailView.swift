@@ -42,6 +42,7 @@ struct SketchDetailView: View {
         .navigationTitle(sketch?.title ?? "Clip")
         .navigationBarTitleDisplayMode(.inline)
         .bandNavigationBar(accent)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbar }
         .safeAreaInset(edge: .bottom) { bottomBar }
         .fullScreenCover(isPresented: $showCamera) { CameraScreen(target: target) }

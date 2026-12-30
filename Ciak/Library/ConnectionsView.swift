@@ -44,7 +44,7 @@ struct ConnectionsView: View {
             }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("Clienti, giornate e pagamenti tornano a quella copia. I video sul telefono non vengono toccati: quelli rimasti fuori si recuperano con “Verifica l'archivio”.")
+            Text("Clienti, agenda e giornate tornano a quella copia. I video sul telefono non vengono toccati: quelli rimasti fuori si recuperano con “Verifica l'archivio”.")
         }
     }
 
@@ -141,7 +141,7 @@ struct ConnectionsView: View {
         } header: {
             Text("Copia dell'archivio")
         } footer: {
-            Text("Clienti, giornate, note e pagamenti, non i video. Si aggiorna dopo ogni invio e sta in “Ciak - Backup privato”: contiene i pagamenti, non condividerla.")
+            Text("Clienti, agenda e note, non i video. Si aggiorna dopo ogni invio e sta in “Ciak - Backup privato”: contiene dati riservati, non condividerla.")
         }
         .disabled(delivery.isWorking)
     }

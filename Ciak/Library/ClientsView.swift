@@ -5,19 +5,33 @@ enum Route: Hashable {
     case client(UUID)
     case day(UUID)
     case unassigned
+    case sketch(RecordingTarget)
     case payments
     case package(client: UUID, package: UUID)
-    case calendar
 }
 
-/// Schermata iniziale: i clienti.
+extension View {
+    /// Le stesse destinazioni ovunque si navighi. Tutto ciò che riguarda i soldi passa da `PrivateGate`.
+    func routes() -> some View {
+        navigationDestination(for: Route.self) { route in
+            switch route {
+            case .client(let id): ClientDetailView(clientID: id)
+            case .day(let id): ProjectDetailView(projectID: id)
+            case .sketch(let target): SketchDetailView(target: target)
+            case .unassigned: UnassignedView()
+            case .payments: PrivateGate { PaymentsView() }
+            case .package(let client, let package): PrivateGate { PackageView(clientID: client, packageID: package) }
+            }
+        }
+    }
+}
+
 struct ClientsView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(AuthManager.self) private var auth
 
     @State private var search = ""
     @State private var showArchived = false
-    @State private var showSettings = false
     @State private var addingClient = false
 
     private var visible: [Client] {
@@ -49,22 +63,10 @@ struct ClientsView: View {
                 .scrollIndicators(.hidden)
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Route.self) { route in
-                switch route {
-                case .client(let id): ClientDetailView(clientID: id)
-                case .day(let id): ProjectDetailView(projectID: id)
-                case .unassigned: UnassignedView()
-                case .payments: PaymentsView()
-                case .package(let client, let package): PackageView(clientID: client, packageID: package)
-                case .calendar: CalendarView()
-                }
-            }
-            .sheet(isPresented: $showSettings) { SettingsView() }
+            .routes()
+            .onAppear { auth.closePrivate() }
         }
         .sheet(isPresented: $addingClient) { ClientEditSheet(existing: nil) }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) { DeliveryBanner(); PortalBanner() }
-        }
         .tint(Ink.accent)
     }
 
@@ -74,25 +76,11 @@ struct ClientsView: View {
 
         if store.clients.isEmpty && unassigned.isEmpty {
             EmptyStateView(title: "Nessun cliente",
-                           message: "Aggiungi un cliente: dentro ci vanno le giornate di riprese, le clip e i pacchetti da farti pagare.",
+                           message: "Aggiungi un cliente: dentro ci vanno contatti, giornate di riprese e clip.",
                            actionTitle: "Aggiungi cliente") { addingClient = true }
                 .padding(.top, 40)
         }
 
-        if !store.clients.isEmpty {
-            HStack(spacing: 0) {
-                NavigationLink(value: Route.calendar) {
-                    counter("In calendario", "\(CalendarView.upcoming(in: store).count)", fill: Ink.surface, ink: Ink.text)
-                }
-                NavigationLink(value: Route.payments) {
-                    let due = store.totalDueCents
-                    counter("Da incassare", Formatters.euro(due),
-                            fill: due > 0 ? Ink.gold : Ink.surfaceHigh, ink: due > 0 ? Ink.onTape : Ink.text)
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, -20)
-        }
         if !unassigned.isEmpty {
             NavigationLink(value: Route.unassigned) {
                 VStack(spacing: 0) {
@@ -128,8 +116,6 @@ struct ClientsView: View {
             HStack(alignment: .bottom, spacing: 0) {
                 Text("Clienti").displayFont(58).foregroundStyle(Ink.text)
                 Spacer()
-                GlyphButton(icon: "lock", label: "Blocca l'app") { auth.lock(manual: true) }
-                GlyphButton(icon: "gearshape", label: "Impostazioni") { showSettings = true }
                 GlyphButton(icon: "plus", label: "Nuovo cliente") { addingClient = true }
             }
 
@@ -149,22 +135,17 @@ struct ClientsView: View {
         .padding(.bottom, 8)
     }
 
-    private func counter(_ title: String, _ value: String, fill: Color, ink: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 14))
-            Text(value).displayFont(32).lineLimit(1).minimumScaleFactor(0.6)
-        }
-        .foregroundStyle(ink)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .background(fill)
-    }
 }
 
 struct ClientCard: View {
     let client: Client
     @Environment(LibraryStore.self) private var store
+
+    /// Il prossimo impegno con questo cliente.
+    private var next: Date? {
+        let today = Calendar.current.startOfDay(for: Date())
+        return Agenda(store.snapshot, clientID: client.id).items.first { $0.date >= today && !$0.isDone }?.date
+    }
 
     var body: some View {
         let days = Formatters.count(store.projects(of: client.id).count, "giornata", "giornate")
@@ -177,12 +158,12 @@ struct ClientCard: View {
                         .font(.system(size: 14)).foregroundStyle(Ink.dim).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if client.hasOverdue {
-                    TechChip(text: "scaduto", tint: Ink.live)
-                } else if client.dueCents > 0 {
-                    TechChip(text: Formatters.euro(client.dueCents), tint: Ink.gold)
-                } else if !client.packages.isEmpty {
-                    TechChip(text: "saldato")
+                if let next {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("Prossimo").font(.system(size: 13)).foregroundStyle(Ink.dim)
+                        Text(Formatters.dayMonth.string(from: next)).font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Ink.text)
+                    }
                 }
             }
             .padding(.vertical, 12)

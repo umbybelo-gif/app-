@@ -90,10 +90,14 @@ struct ProjectCard: View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(Formatters.dayNumber.string(from: project.shootDate)).displayFont(38)
-                        .foregroundStyle(Ink.text)
-                    Text(Formatters.monthShort.string(from: project.shootDate)).font(.system(size: 14))
-                        .foregroundStyle(Ink.dim)
+                    if project.isPlanning {
+                        Image(systemName: "calendar").font(.system(size: 26)).foregroundStyle(Ink.text)
+                    } else {
+                        Text(Formatters.dayNumber.string(from: project.shootDate)).displayFont(38)
+                            .foregroundStyle(Ink.text)
+                        Text(Formatters.monthShort.string(from: project.shootDate)).font(.system(size: 14))
+                            .foregroundStyle(Ink.dim)
+                    }
                 }
                 .frame(width: 46, alignment: .leading)
 

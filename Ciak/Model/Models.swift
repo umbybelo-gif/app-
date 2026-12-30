@@ -248,11 +248,15 @@ struct Project: Identifiable, Codable, Hashable {
     var sketches: [Sketch] = []
     var clientID: UUID? = nil
     var shootDate: Date = Date()
+    /// Vero se conta anche l'ora di `shootDate`.
+    var hasTime: Bool = false
+    /// Raccoglitore di contenuti programmati e non ancora girati: non è una vera giornata.
+    var isPlanning: Bool = false
     var driveFolderID: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, notes, createdAt, colorIndex, isArchived, sketches
-        case clientID, shootDate, driveFolderID
+        case clientID, shootDate, hasTime, isPlanning, driveFolderID
     }
 
     var clipCount: Int { sketches.reduce(0) { $0 + $1.clips.count } }
@@ -273,6 +277,8 @@ extension Project {
         sketches = try c.decodeIfPresent([Sketch].self, forKey: .sketches) ?? []
         clientID = try c.decodeIfPresent(UUID.self, forKey: .clientID)
         shootDate = try c.decodeIfPresent(Date.self, forKey: .shootDate) ?? created
+        hasTime = try c.decodeIfPresent(Bool.self, forKey: .hasTime) ?? false
+        isPlanning = try c.decodeIfPresent(Bool.self, forKey: .isPlanning) ?? false
         driveFolderID = try c.decodeIfPresent(String.self, forKey: .driveFolderID)
     }
 }
@@ -541,6 +547,8 @@ struct LibraryFile: Codable {
     var projects: [Project] = []
     /// Opzionale: manca negli archivi scritti prima del portale.
     var portalDeletions: [PortalDeletion]? = nil
+    var appointments: [Appointment]? = nil
+    var todos: [TodoItem]? = nil
 
     static func decode(_ data: Data) throws -> LibraryFile {
         let decoder = JSONDecoder()
@@ -607,6 +615,27 @@ enum Formatters {
         let f = DateFormatter()
         f.locale = Locale(identifier: "it_IT")
         f.dateFormat = "EEEE d MMMM"
+        return f
+    }()
+
+    static let weekdayName: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "EEEE"
+        return f
+    }()
+
+    static let dayMonth: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "d MMMM"
+        return f
+    }()
+
+    static let monthYear: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "MMMM yyyy"
         return f
     }()
 
@@ -687,6 +716,8 @@ enum Formatters {
 // MARK: - Nomi file sicuri
 
 extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+
     /// Rende la stringa utilizzabile come nome di file/cartella.
     var fileSafe: String {
         let invalid = CharacterSet(charactersIn: "/\\?%*|\"<>:\n\r\t")

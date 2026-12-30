@@ -68,6 +68,73 @@ struct PaidBar: View {
     }
 }
 
+// MARK: - Pagamenti di un cliente
+
+struct ClientPaymentsView: View {
+    let clientID: UUID
+    @Environment(LibraryStore.self) private var store
+    @State private var addingPackage = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let client = store.client(clientID) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(client.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.dim)
+                        Text(verdict(client)).displayFont(44).foregroundStyle(Ink.text)
+                    }
+                    payments(client)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .scrollIndicators(.hidden)
+        .screen()
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .darkNavigationBar()
+        .sheet(isPresented: $addingPackage) { PackageEditSheet(clientID: clientID, existing: nil) }
+    }
+
+    private func verdict(_ client: Client) -> String {
+        if client.packages.isEmpty { return "Pagamenti" }
+        if client.hasOverdue { return "In ritardo" }
+        return client.dueCents > 0 ? "Deve ancora pagare" : "Ha pagato tutto"
+    }
+
+    @ViewBuilder
+    private func payments(_ client: Client) -> some View {
+        if client.packages.isEmpty {
+            EmptyStateView(title: "Nessun pacchetto",
+                           message: "Segna cosa hai venduto, a quanto e entro quando va pagato. Poi registri acconti e saldo.")
+        } else {
+            let paid = client.packages.reduce(0) { $0 + $1.paidCents }
+            HStack(alignment: .top, spacing: 24) {
+                figure("Da incassare", client.dueCents, client.hasOverdue ? Ink.live : (client.dueCents > 0 ? Ink.gold : Ink.text))
+                figure("Incassato", paid, Ink.text)
+            }
+            VStack(spacing: 0) {
+                ForEach(client.packages) { package in
+                    NavigationLink(value: Route.package(client: clientID, package: package.id)) {
+                        PackageRow(package: package)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        Button("Nuovo pacchetto") { addingPackage = true }.buttonStyle(AccentButtonStyle())
+    }
+
+    private func figure(_ title: String, _ cents: Int, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 14)).foregroundStyle(Ink.dim)
+            Text(Formatters.euro(cents)).displayFont(36).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 // MARK: - Un pacchetto
 
 struct PackageView: View {
