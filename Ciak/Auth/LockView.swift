@@ -78,7 +78,7 @@ struct LockView: View {
             }
         }
         .animation(.snappy, value: auth.errorMessage)
-        .task {
+        .task(id: auth.promptToken) {
             // Se sei appena uscito tu premendo il lucchetto, non ti riapro l'app in faccia.
             if auth.offersBiometricsOnAppear { await auth.unlockWithBiometrics() }
         }

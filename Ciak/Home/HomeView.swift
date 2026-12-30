@@ -32,7 +32,7 @@ struct MainView: View {
         }
         .tint(Ink.text)
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) { DeliveryBanner(); PortalBanner(); CalendarBanner() }
+            VStack(spacing: 0) { DeliveryBanner(); PortalBanner(); CalendarBanner(); DraftBanner() }
         }
         .onAppear {
             // Una data cambiata nel Calendario deve arrivare anche al portale del cliente.
@@ -77,6 +77,35 @@ struct CalendarBanner: View {
     }
 }
 
+/// Se iOS ha chiuso l'app mentre compilavi una scheda, la ripropone al rientro.
+struct DraftBanner: View {
+    @Environment(LibraryStore.self) private var store
+    @State private var draft: Client?
+    @State private var resuming: Client?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let draft {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(draft.name.isEmpty ? "Stavi compilando la scheda di un cliente."
+                                            : "Stavi compilando la scheda di \(draft.name).").font(.system(size: 15))
+                    HStack(spacing: 10) {
+                        Button("Riprendi") { resuming = draft; self.draft = nil }
+                        Button("Scarta") { FormDrafts.clear(FormDrafts.client); self.draft = nil }
+                    }
+                    .buttonStyle(SmallButtonStyle())
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .background(Ink.surfaceHigh)
+            }
+        }
+        // Solo all'apertura dell'app: dopo, una bozza vuol dire che il modulo è ancora sullo schermo.
+        .onAppear { draft = FormDrafts.load(Client.self, FormDrafts.client) }
+        .sheet(item: $resuming) { ClientEditSheet(existing: store.client($0.id), draft: $0) }
+    }
+}
+
 struct HomeView: View {
     private enum NewItem: String, Identifiable {
         case appointment, day, release, todo, availability
@@ -114,7 +143,6 @@ struct HomeView: View {
             .screen()
             .toolbar(.hidden, for: .navigationBar)
             .routes()
-            .onAppear { auth.closePrivate() }
             .sheet(isPresented: $showSettings) { SettingsView() }
         }
         .sheet(item: $adding) { item in

@@ -49,9 +49,9 @@ struct ClientEditSheet: View {
     @State private var newPhoto: Data?
     @State private var message: String?
 
-    init(existing: Client?) {
+    init(existing: Client?, draft: Client? = nil) {
         self.existing = existing
-        _draft = State(initialValue: existing ?? Client(name: ""))
+        _draft = State(initialValue: draft ?? existing ?? Client(name: ""))
     }
 
     private var cleanName: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -101,6 +101,9 @@ struct ClientEditSheet: View {
                 TextField("Gusti, preferenze, accordi…", text: $draft.notes, axis: .vertical).lineLimit(3...10)
             }
         }
+        .onChange(of: draft) { _, new in FormDrafts.save(new, FormDrafts.client) }
+        // Salvata o annullata: la bozza non serve più.
+        .onDisappear { FormDrafts.clear(FormDrafts.client) }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             Task {

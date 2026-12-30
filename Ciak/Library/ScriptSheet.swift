@@ -15,7 +15,7 @@ struct ScriptSheet: View {
 
     init(target: RecordingTarget, text: String) {
         self.target = target
-        _text = State(initialValue: text)
+        _text = State(initialValue: FormDrafts.load(String.self, FormDrafts.script(target)) ?? text)
     }
 
     private var summary: String {
@@ -61,6 +61,8 @@ struct ScriptSheet: View {
                 }
             }
             .messageAlert("Ciak", message: $message)
+            .onChange(of: text) { _, new in FormDrafts.save(new, FormDrafts.script(target)) }
+            .onDisappear { FormDrafts.clear(FormDrafts.script(target)) }
         }
         .tint(Ink.accent)
     }

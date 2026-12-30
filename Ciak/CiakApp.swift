@@ -8,6 +8,7 @@ struct CiakApp: App {
     @State private var portal: PortalManager
     @State private var device = DeviceCalendar()
     @State private var inbox: MessageInbox
+    @State private var cover = LockCover()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -39,8 +40,11 @@ struct CiakApp: App {
                 .tint(Ink.accent)
                 .onChange(of: scenePhase) { _, phase in
                     auth.handleScenePhase(phase)
+                    // Subito, prima che iOS fotografi lo schermo per il selettore delle app.
+                    cover.update(auth)
                     if phase == .active { portal.sync(); device.refresh() }
                 }
+                .onChange(of: auth.phase) { _, _ in cover.update(auth) }
         }
     }
 }
@@ -53,22 +57,17 @@ struct RootView: View {
         ZStack {
             Ink.bg.ignoresSafeArea()
 
-            switch auth.phase {
-            case .needsSetup:
+            if auth.phase == .needsSetup {
                 PasswordSetupView().transition(.opacity)
-            case .locked:
+            } else if !auth.hasUnlocked {
                 LockView().transition(.opacity)
-            case .unlocked:
-                if store.isLoadBlocked {
-                    RecoveryView().transition(.opacity)
-                } else {
-                    MainView().transition(.opacity)
-                }
+            } else if store.isLoadBlocked {
+                RecoveryView().transition(.opacity)
+            } else {
+                // Resta montata anche quando l'app si blocca: la copre `LockCover`.
+                MainView().transition(.opacity)
             }
-
-            if auth.isObscured { PrivacyShield() }
         }
         .animation(.easeInOut(duration: 0.25), value: auth.phase)
-        .animation(.easeInOut(duration: 0.15), value: auth.isObscured)
     }
 }

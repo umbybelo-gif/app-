@@ -15,6 +15,23 @@ final class AuthManager {
     private(set) var phase: Phase = .needsSetup
     var isUnlocked: Bool { phase == .unlocked }
 
+    /// Dal primo sblocco in poi le schermate restano aperte sotto il blocco, con ciò che si stava scrivendo.
+    private(set) var hasUnlocked = false
+    var needsCover: Bool { hasUnlocked && (phase == .locked || isObscured) }
+
+    private func setUnlocked() {
+        failedAttempts = 0
+        errorMessage = nil
+        offersBiometricsOnAppear = true
+        hasUnlocked = true
+        phase = .unlocked
+    }
+
+    /// Cambia a ogni rientro nell'app: è il momento di riproporre la biometria.
+    private(set) var promptToken = 0
+    /// La richiesta di Face ID rende l'app inattiva: non è un'uscita, e non se ne fanno due insieme.
+    private var isAuthenticating = false
+
     /// Copre lo schermo quando l'app va in multitasking, per non mostrare i video nell'anteprima.
     var isObscured = false
     var errorMessage: String?
@@ -54,7 +71,7 @@ final class AuthManager {
     init() {
         let defaults = UserDefaults.standard
         biometricsEnabled = defaults.object(forKey: Keys.biometricsEnabled) as? Bool ?? true
-        autoLockSeconds = defaults.object(forKey: Keys.autoLock) as? Int ?? 60
+        autoLockSeconds = defaults.object(forKey: Keys.autoLock) as? Int ?? 0
 
         forgetSecretsAfterReinstall()
         refreshBiometryType()
@@ -128,9 +145,7 @@ final class AuthManager {
         guard password.count >= 6 else { return "La password deve avere almeno 6 caratteri." }
         guard password == confirmation else { return "Le due password non coincidono." }
         store(PasswordHasher.makeCredential(password: password))
-        failedAttempts = 0
-        errorMessage = nil
-        phase = .unlocked
+        setUnlocked()
         return nil
     }
 
@@ -148,10 +163,23 @@ final class AuthManager {
     // MARK: Area riservata
 
     /// I pagamenti chiedono una conferma in più, anche con l'app già aperta.
-    /// Si richiudono uscendo da quella parte, bloccando l'app o lasciandola.
+    /// Si richiudono quando nessuna di quelle schermate è più visibile. Uscendo dall'app restano
+    /// sotto il blocco, che chiede le stesse credenziali: una volta sola, non due.
     private(set) var isPrivateOpen = false
+    @ObservationIgnored private var visibleGates = 0
 
-    func closePrivate() { if isPrivateOpen { isPrivateOpen = false } }
+    func gateAppeared() { visibleGates += 1 }
+
+    @MainActor
+    func gateDisappeared() {
+        visibleGates = max(visibleGates - 1, 0)
+        guard visibleGates == 0 else { return }
+        Task { @MainActor in
+            // Passando da una schermata riservata all'altra, per un attimo può non essercene nessuna.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if visibleGates == 0 { isPrivateOpen = false }
+        }
+    }
 
     func openPrivate(password: String) -> Bool {
         guard let credential = storedCredential,
@@ -162,7 +190,9 @@ final class AuthManager {
 
     @MainActor
     func openPrivateWithBiometrics() async {
-        guard biometricsEnabled, biometricsAvailable else { return }
+        guard biometricsEnabled, biometricsAvailable, isUnlocked, !isAuthenticating else { return }
+        isAuthenticating = true
+        defer { isAuthenticating = false }
         let context = LAContext()
         context.localizedCancelTitle = "Usa la password"
         let ok = try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
@@ -176,10 +206,7 @@ final class AuthManager {
     func unlock(withPassword password: String) -> Bool {
         guard let credential = storedCredential else { return false }
         if PasswordHasher.verify(password: password, against: credential) {
-            failedAttempts = 0
-            errorMessage = nil
-            offersBiometricsOnAppear = true
-            phase = .unlocked
+            setUnlocked()
             return true
         }
         failedAttempts += 1
@@ -189,18 +216,15 @@ final class AuthManager {
 
     @MainActor
     func unlockWithBiometrics() async {
-        guard biometricsEnabled, biometricsAvailable else { return }
+        guard biometricsEnabled, biometricsAvailable, phase == .locked, !isAuthenticating else { return }
+        isAuthenticating = true
+        defer { isAuthenticating = false }
         let context = LAContext()
         context.localizedCancelTitle = "Usa la password"
         do {
             let ok = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                                                       localizedReason: "Sblocca il tuo archivio video")
-            if ok {
-                failedAttempts = 0
-                errorMessage = nil
-                offersBiometricsOnAppear = true
-                phase = .unlocked
-            }
+            if ok { setUnlocked() }
         } catch let error as LAError {
             switch error.code {
             case .userCancel, .userFallback, .systemCancel, .appCancel:
@@ -219,7 +243,6 @@ final class AuthManager {
         guard hasCredential else { return }
         phase = .locked
         errorMessage = nil
-        closePrivate()
         offersBiometricsOnAppear = !manual
     }
 
@@ -229,16 +252,17 @@ final class AuthManager {
         switch newPhase {
         case .active:
             isObscured = false
-            if let since = backgroundedAt, isUnlocked {
+            if let since = backgroundedAt {
                 let elapsed = Date().timeIntervalSince(since)
-                if elapsed >= Double(autoLockSeconds) { lock() }
+                // Con l'area riservata aperta si blocca sempre, qualunque sia l'attesa scelta.
+                if isUnlocked && (elapsed >= Double(autoLockSeconds) || isPrivateOpen) { lock() }
+                promptToken += 1
             }
             backgroundedAt = nil
         case .inactive:
-            isObscured = isUnlocked
+            isObscured = isUnlocked && !isAuthenticating
         case .background:
             isObscured = isUnlocked
-            closePrivate()
             // Tornando da fuori l'app la biometria torna a proporsi da sola.
             offersBiometricsOnAppear = true
             if backgroundedAt == nil { backgroundedAt = Date() }

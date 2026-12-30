@@ -10,7 +10,6 @@ struct ClientDetailView: View {
 
     let clientID: UUID
     @Environment(LibraryStore.self) private var store
-    @Environment(AuthManager.self) private var auth
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -53,7 +52,6 @@ struct ClientDetailView: View {
                 }
             }
         }
-        .onAppear { auth.closePrivate() }
         .navigationDestination(isPresented: $showAdmin) { PrivateGate { ClientPaymentsView(clientID: clientID) } }
         .sheet(isPresented: $editingClient) { ClientEditSheet(existing: client) }
         .confirmationDialog("Eliminare la scheda di “\(client?.name ?? "")”?",

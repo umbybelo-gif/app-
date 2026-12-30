@@ -75,7 +75,6 @@ struct SettingsView: View {
                     Button("Cambia password") { showChangePassword = true }
                     Button("Blocca adesso") {
                         auth.lock(manual: true)
-                        dismiss()
                     }
                 }
 
@@ -110,7 +109,6 @@ struct SettingsView: View {
             }
             .darkForm()
             .routes()
-            .onAppear { auth.closePrivate() }
             .navigationTitle("Impostazioni")
             .navigationBarTitleDisplayMode(.inline)
             .darkNavigationBar()

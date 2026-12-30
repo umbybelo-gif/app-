@@ -28,7 +28,6 @@ extension View {
 
 struct ClientsView: View {
     @Environment(LibraryStore.self) private var store
-    @Environment(AuthManager.self) private var auth
 
     @State private var search = ""
     @State private var showArchived = false
@@ -64,7 +63,6 @@ struct ClientsView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .routes()
-            .onAppear { auth.closePrivate() }
         }
         .sheet(isPresented: $addingClient) { ClientEditSheet(existing: nil) }
         .tint(Ink.accent)

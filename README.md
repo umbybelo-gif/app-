@@ -282,6 +282,8 @@ Contatti, note del cliente e pagamenti non finiscono mai in quella cartella.
 - Password dell'app obbligatoria al primo avvio.
 - Sblocco con **Face ID / Touch ID** (attivabile e disattivabile).
 - Blocco automatico configurabile (subito / 1 / 5 / 15 minuti).
+- Dopo lo sblocco si riprende da dove si era, con i moduli ancora compilati. La scheda cliente e il copione si
+  recuperano anche se iOS ha chiuso l'app nel frattempo.
 - Schermo oscurato nel selettore app, così le anteprime non mostrano i tuoi video.
 - La password **non viene salvata**: nel portachiavi finisce solo un hash PBKDF2-SHA256
   (210.000 iterazioni, sale casuale), con accessibilità limitata a questo dispositivo.
