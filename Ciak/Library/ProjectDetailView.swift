@@ -25,19 +25,17 @@ struct ProjectDetailView: View {
     var body: some View {
         ZStack {
             Ink.bg.ignoresSafeArea()
-            GlowBackdrop(color: accent, height: 300)
 
             if let project {
                 content(project)
             } else {
-                EmptyStateView(icon: "questionmark.folder",
-                               title: "Giornata non trovata",
+                EmptyStateView(title: "Giornata non trovata",
                                message: "Potrebbe essere stato eliminato.")
             }
         }
         .navigationTitle(project?.name ?? "Giornata")
         .navigationBarTitleDisplayMode(.inline)
-        .darkNavigationBar()
+        .bandNavigationBar(accent)
         .toolbar { toolbar }
         .nameAlert("Nuova clip", placeholder: "Titolo della clip",
                    isPresented: $showNewSketch, text: $newSketchTitle) {
@@ -91,24 +89,21 @@ struct ProjectDetailView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Ink.dim)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .card(radius: 14)
                 }
 
                 SectionHeader(title: "Clip", trailing: "\(project.sketches.count)")
 
                 if project.sketches.isEmpty {
-                    EmptyStateView(icon: "square.stack.3d.up",
-                                   title: "Nessuna clip",
+                    EmptyStateView(title: "Nessuna clip",
                                    message: "Una clip è un video finito. Dentro finiscono tutte le riprese che la compongono.",
                                    actionTitle: "Crea clip") { startNewSketch() }
                 } else {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 0) {
                         ForEach(Array(project.sketches.enumerated()), id: \.element.id) { index, sketch in
                             NavigationLink {
                                 SketchDetailView(target: RecordingTarget(projectID: projectID, sketchID: sketch.id))
                             } label: {
-                                SketchCard(sketch: sketch, accent: accent, store: store)
+                                SketchCard(sketch: sketch, store: store)
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
@@ -161,27 +156,20 @@ struct ProjectDetailView: View {
     }
 
     private func hero(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(store.client(project.clientID)?.name ?? "Senza cliente") · \(Formatters.day.string(from: project.shootDate))")
-                .techFont(10, weight: .bold).foregroundStyle(accent)
-            Text(project.name)
-                .displayFont(34)
-                .foregroundStyle(Ink.text)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 6) {
-                TechChip(text: "\(project.sketches.count) clip", tint: accent)
-                TechChip(text: "\(project.clipCount) riprese")
-                if project.toShootCount > 0 {
-                    TechChip(text: "\(project.toShootCount) da girare", icon: "circle.dashed", tint: Ink.gold)
-                }
-                if project.totalDuration > 0 {
-                    TechChip(text: Formatters.duration(project.totalDuration), icon: "clock")
-                }
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            Text(store.client(project.clientID)?.name ?? "Senza cliente").font(.system(size: 16, weight: .semibold))
+            Text(project.name).displayFont(46).fixedSize(horizontal: false, vertical: true)
+            Text(summary(project)).font(.system(size: 15))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 4)
+        .band(accent)
+    }
+
+    private func summary(_ project: Project) -> String {
+        var parts = [Formatters.weekday.string(from: project.shootDate),
+                     Formatters.count(project.clipCount, "ripresa", "riprese")]
+        if project.totalDuration > 0 { parts.append(Formatters.duration(project.totalDuration)) }
+        if project.toShootCount > 0 { parts.append("\(project.toShootCount) da girare") }
+        return parts.joined(separator: ", ")
     }
 
     @ToolbarContentBuilder
@@ -275,65 +263,43 @@ struct ProjectDetailView: View {
 
 struct SketchCard: View {
     let sketch: Sketch
-    let accent: Color
     let store: LibraryStore
 
-    private var cover: Clip? {
-        sketch.clips.first(where: \.isSelect) ?? sketch.clips.last
+    private let coverHeight: CGFloat = 80
+    private var cover: Clip? { sketch.clips.first(where: \.isSelect) ?? sketch.clips.last }
+
+    private var summary: String {
+        guard !sketch.clips.isEmpty else { return "Nessuna ripresa" }
+        let takes = Formatters.count(sketch.clips.count, "ripresa", "riprese")
+        return sketch.selectsCount > 0 ? "\(takes), \(Formatters.count(sketch.selectsCount, "buona", "buone"))" : takes
     }
 
-    private let coverHeight: CGFloat = 68
-
     var body: some View {
-        HStack(spacing: 12) {
-            Group {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
                 if let cover {
-                    ClipThumbnail(clip: cover, url: store.url(for: cover), cornerRadius: 10)
+                    ClipThumbnail(clip: cover, url: store.url(for: cover), cornerRadius: 0)
                         .frame(width: cover.coverWidth(height: coverHeight), height: coverHeight)
                 } else {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Ink.surfaceHigh)
-                        .overlay(
-                            Image(systemName: "film")
-                                .font(.system(size: 15))
-                                .foregroundStyle(Ink.faint)
-                        )
-                        .frame(width: 48, height: coverHeight)
+                    Rectangle().fill(Ink.surfaceHigh).frame(width: 45, height: coverHeight)
                 }
-            }
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Ink.stroke, lineWidth: 1))
-
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 6) {
-                    Text(sketch.title)
-                        .displayFont(18, weight: .bold)
-                        .foregroundStyle(Ink.text)
-                        .lineLimit(1)
-                }
-
-                HStack(spacing: 5) {
-                    TechChip(text: sketch.status.label, icon: sketch.status.icon, tint: sketch.status.tint)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(sketch.title).displayFont(24).foregroundStyle(Ink.text).lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(summary).font(.system(size: 14)).foregroundStyle(Ink.dim)
                     if let answer = sketch.currentAnswer {
-                        TechChip(text: answer.isApproval ? "ok" : "modifiche",
-                                 icon: answer.isApproval ? "hand.thumbsup.fill" : "text.bubble.fill",
-                                 tint: answer.isApproval ? Ink.good : Ink.gold)
-                    }
-                    TechChip(text: "\(sketch.clips.count)", icon: "film", tint: accent)
-                    if sketch.selectsCount > 0 {
-                        TechChip(text: "\(sketch.selectsCount)", icon: "star.fill", tint: Ink.gold)
+                        Text(answer.isApproval ? "Approvata dal cliente" : "Il cliente chiede modifiche")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(answer.isApproval ? Ink.good : Ink.gold)
                     }
                 }
+                Spacer(minLength: 0)
+                TechChip(text: sketch.status.label, tint: sketch.status.tint)
             }
-
-            Spacer(minLength: 0)
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Ink.faint)
+            .padding(.vertical, 12)
+            Rule()
         }
-        .padding(12)
-        .card(radius: 18)
+        .contentShape(Rectangle())
     }
 }
 
@@ -356,7 +322,7 @@ struct TextEditorSheet: View {
                     .font(.system(size: 15))
                     .foregroundStyle(Ink.text)
                     .padding(14)
-                    .background(Ink.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(Ink.surface, in: Rectangle())
                     .padding(16)
             }
             .navigationTitle(title)

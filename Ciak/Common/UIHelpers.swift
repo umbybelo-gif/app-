@@ -1,40 +1,24 @@
 import Foundation
 import SwiftUI
 
-/// Stato vuoto: icona spenta, titolo stretto, una sola azione forte.
+/// Quando non c'è ancora niente: cosa manca e come cominciare.
 struct EmptyStateView: View {
-    let icon: String
     let title: String
     let message: String
     var actionTitle: String?
     var action: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 34, weight: .light))
-                .foregroundStyle(Ink.faint)
-                .frame(width: 72, height: 72)
-                .background(Circle().fill(Ink.surface))
-                .overlay(Circle().strokeBorder(Ink.stroke, lineWidth: 1))
-
-            Text(title).displayFont(22).foregroundStyle(Ink.text)
-
-            Text(message)
-                .font(.system(size: 13))
-                .foregroundStyle(Ink.dim)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 300)
-
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).displayFont(30).foregroundStyle(Ink.text)
+            Text(message).font(.system(size: 15)).foregroundStyle(Ink.dim)
+                .fixedSize(horizontal: false, vertical: true)
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(AccentButtonStyle())
-                    .frame(maxWidth: 220)
-                    .padding(.top, 6)
+                Button(actionTitle, action: action).buttonStyle(AccentButtonStyle()).padding(.top, 8)
             }
         }
-        .padding(.vertical, 36)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 28)
     }
 }
 

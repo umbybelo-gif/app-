@@ -174,7 +174,7 @@ struct CameraScreen: View {
                 Label("Fotocamera interrotta dal sistema", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .padding(8)
-                    .background(.orange.opacity(0.85), in: Capsule())
+                    .background(Ink.gold, in: Capsule())
             }
         }
         .foregroundStyle(.white)
@@ -186,7 +186,6 @@ struct CameraScreen: View {
             Circle()
                 .fill(Ink.live)
                 .frame(width: 9, height: 9)
-                .shadow(color: Ink.live, radius: 6)
                 .opacity(camera.recordedDuration.truncatingRemainder(dividingBy: 1) < 0.5 ? 1 : 0.2)
             Text(Formatters.timecode(camera.recordedDuration))
                 .font(.system(size: 15, weight: .bold, design: .monospaced))
@@ -321,7 +320,6 @@ struct CameraScreen: View {
                     .fill(Ink.live)
                     .frame(width: camera.isRecording ? 32 : 66,
                            height: camera.isRecording ? 32 : 66)
-                    .shadow(color: Ink.live.opacity(0.5), radius: 12)
             }
         }
         .disabled(savingClip)

@@ -9,7 +9,7 @@ struct DayList: View {
     @State private var pendingDelete: Project?
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             ForEach(projects) { project in
                 NavigationLink(value: Route.day(project.id)) {
                     ProjectCard(project: project, store: store)
@@ -68,78 +68,52 @@ struct UnassignedView: View {
     }
 }
 
-// MARK: - Scheda giornata
+// MARK: - Riga di una giornata
 
 struct ProjectCard: View {
     let project: Project
     let store: LibraryStore
 
-    private var accent: Color { Color.project(project.colorIndex) }
-    private let coverHeight: CGFloat = 74
+    private let coverHeight: CGFloat = 72
 
     private var recent: [Clip] {
         Array(project.sketches.flatMap(\.clips).sorted { $0.createdAt > $1.createdAt }.prefix(2))
     }
 
+    private var summary: String {
+        var text = Formatters.count(project.sketches.count, "clip", "clip")
+        if project.toShootCount > 0 { text += ", \(project.toShootCount) da girare" }
+        return project.isArchived ? text + ", archiviata" : text
+    }
+
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Capsule()
-                .fill(accent)
-                .frame(width: 3, height: 46)
-                .shadow(color: accent.opacity(0.8), radius: 6)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(Formatters.day.string(from: project.shootDate))
-                    .techFont(9, weight: .bold)
-                    .foregroundStyle(accent)
-
-                Text(project.name)
-                    .displayFont(23)
-                    .foregroundStyle(project.isArchived ? Ink.dim : Ink.text)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-
-                HStack(spacing: 6) {
-                    TechChip(text: "\(project.sketches.count) clip")
-                    if project.toShootCount > 0 {
-                        TechChip(text: "\(project.toShootCount) da girare", tint: Ink.gold)
-                    }
-                    if project.isArchived {
-                        TechChip(text: "archiviato", icon: "archivebox.fill", tint: Ink.faint)
-                    }
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Formatters.dayNumber.string(from: project.shootDate)).displayFont(38)
+                        .foregroundStyle(Ink.text)
+                    Text(Formatters.monthShort.string(from: project.shootDate)).font(.system(size: 14))
+                        .foregroundStyle(Ink.dim)
                 }
-            }
+                .frame(width: 46, alignment: .leading)
 
-            Spacer(minLength: 0)
-
-            // Le ultime riprese, nel loro orientamento vero.
-            if !recent.isEmpty {
-                HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(project.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.text)
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                    Text(summary).font(.system(size: 14)).foregroundStyle(Ink.dim)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 3) {
                     ForEach(recent) { clip in
-                        ClipThumbnail(clip: clip, url: store.url(for: clip), cornerRadius: 8)
-                            .frame(width: clip.coverWidth(height: coverHeight), height: coverHeight)
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Ink.stroke, lineWidth: 1))
+                        ClipThumbnail(clip: clip, url: store.url(for: clip), cornerRadius: 0)
+                            .frame(width: min(clip.coverWidth(height: coverHeight), 72), height: coverHeight)
                     }
                 }
             }
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Ink.faint)
+            .padding(.vertical, 12)
+            Rule()
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            ZStack {
-                Ink.surface
-                RadialGradient(colors: [accent.opacity(0.22), .clear],
-                               center: .topTrailing, startRadius: 0, endRadius: 200)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .strokeBorder(Ink.stroke, lineWidth: 1))
+        .contentShape(Rectangle())
         .opacity(project.isArchived ? 0.55 : 1)
     }
 }

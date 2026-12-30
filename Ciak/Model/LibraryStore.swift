@@ -23,6 +23,7 @@ final class LibraryStore {
     }
     static var mediaDirectory: URL { documents.appendingPathComponent("Media", isDirectory: true) }
     static var finalsDirectory: URL { documents.appendingPathComponent("Finals", isDirectory: true) }
+    static var clientsDirectory: URL { documents.appendingPathComponent("Clients", isDirectory: true) }
     static var thumbsDirectory: URL { documents.appendingPathComponent("Thumbs", isDirectory: true) }
     static var libraryFile: URL { documents.appendingPathComponent("library.json") }
     static var backupFile: URL { documents.appendingPathComponent("library.backup.json") }
@@ -45,7 +46,7 @@ final class LibraryStore {
     }
 
     private func createDirectories() {
-        for dir in [Self.mediaDirectory, Self.finalsDirectory, Self.thumbsDirectory] {
+        for dir in [Self.mediaDirectory, Self.finalsDirectory, Self.clientsDirectory, Self.thumbsDirectory] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }
@@ -194,9 +195,22 @@ final class LibraryStore {
     /// Elimina la scheda e i suoi pacchetti. Le giornate e i video restano, senza cliente.
     func deleteClient(_ id: UUID) {
         for i in projects.indices where projects[i].clientID == id { projects[i].clientID = nil }
+        if let photo = client(id)?.photoFile { removePhoto(photo) }
         clients.removeAll { $0.id == id }
         portalDeletions.append(PortalDeletion(kind: .client, id: id))
         save()
+    }
+
+    static func photoURL(_ name: String) -> URL { clientsDirectory.appendingPathComponent(name) }
+
+    func removePhoto(_ name: String) { try? FileManager.default.removeItem(at: Self.photoURL(name)) }
+
+    func editPackage(_ packageID: UUID, of clientID: UUID, _ change: (inout ServicePackage) -> Void) {
+        updateClient(clientID) { client in
+            guard let i = client.packages.firstIndex(where: { $0.id == packageID }) else { return }
+            change(&client.packages[i])
+            client.packages[i].payments.sort { $0.date > $1.date }
+        }
     }
 
     func savePackage(_ package: ServicePackage, for clientID: UUID) {
@@ -541,6 +555,6 @@ struct CaptureMetadata {
 }
 
 enum ProjectPalette {
-    static let colors: [String] = ["FF5A1F", "2BE8C5", "F5C518", "9B6BFF", "35D07F", "FF4D8D"]
+    static let colors: [String] = ["E98A6B", "8FC1B5", "A9B8E8", "D9A5C9", "C5CF7A", "D8B58A"]
     static func hex(_ index: Int) -> String { colors[((index % colors.count) + colors.count) % colors.count] }
 }

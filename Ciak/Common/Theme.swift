@@ -1,30 +1,29 @@
 import SwiftUI
 
-// MARK: - Palette
+// MARK: - Colori
 
-/// Tutta l'app vive al buio: nero profondo, superfici stratificate,
-/// un solo accento caldo e l'oro del ciak per le riprese buone.
+/// L'idea è il foglio di camera sul set: fondo lavagna, righe sottili, numeri grandi e pezzi di nastro.
+/// Il colore ha sempre un significato: ogni cliente ha il suo, il giallo sono soldi da incassare
+/// (e la ripresa buona), il rosso è registrazione o scadenza passata. Niente sfumature, aloni o ombre.
 enum Ink {
-    static let bg = Color(hex: "08080A")
-    static let bgLift = Color(hex: "0F0F13")
-    static let surface = Color(hex: "16161C")
-    static let surfaceHigh = Color(hex: "212129")
-    static let stroke = Color.white.opacity(0.07)
-    static let strokeStrong = Color.white.opacity(0.16)
+    static let bg = Color(hex: "1C2321")
+    static let surface = Color(hex: "26302C")
+    static let surfaceHigh = Color(hex: "324039")
+    static let stroke = Color(hex: "3C4843")
+    static let strokeStrong = Color(hex: "6B7A73")
 
-    static let text = Color(hex: "F4F2EF")
-    static let dim = Color(hex: "8B8B96")
-    static let faint = Color(hex: "5A5A64")
+    static let text = Color(hex: "EEF0EA")
+    static let dim = Color(hex: "A9B3AD")
+    static let faint = Color(hex: "8D9992")
+    /// Testo sopra un colore pieno.
+    static let onTape = Color(hex: "161B19")
 
-    static let accent = Color(hex: "FF5A1F")
-    static let accentDeep = Color(hex: "D92E00")
-    static let gold = Color(hex: "F5C518")
-    static let live = Color(hex: "FF2D4B")
-    static let good = Color(hex: "35D07F")
-
-    static var accentGradient: LinearGradient {
-        LinearGradient(colors: [accent, accentDeep], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
+    /// Le azioni sono in gesso: il colore resta ai clienti.
+    static let accent = text
+    static let gold = Color(hex: "EFD24A")
+    static let live = Color(hex: "EE6A50")
+    static let good = Color(hex: "9CCB9F")
+    static let sent = Color(hex: "A9B8E8")
 }
 
 extension Color {
@@ -46,185 +45,211 @@ extension SketchStatus {
         switch self {
         case .toShoot: return Ink.gold
         case .shot: return Ink.text
-        case .sent, .editing: return Color(hex: "5AA9FF")
+        case .sent, .editing: return Ink.sent
         case .delivered, .published: return Ink.good
         }
     }
 }
 
-// MARK: - Tipografia
+extension PackageStatus {
+    var tint: Color {
+        switch self {
+        case .paid: return Ink.good
+        case .partial, .unpaid: return Ink.gold
+        case .overdue: return Ink.live
+        }
+    }
+}
+
+// MARK: - Caratteri
 
 extension View {
-    /// Titoli da locandina: stretti, pesanti, serrati.
-    func displayFont(_ size: CGFloat, weight: Font.Weight = .black) -> some View {
-        self.font(.system(size: size, weight: weight))
-            .fontWidth(.condensed)
-            .tracking(-0.4)
+    /// Titoli stretti e alti, come i crediti in fondo a una locandina.
+    func displayFont(_ size: CGFloat, weight: Font.Weight = .bold) -> some View {
+        self.font(.system(size: size * 1.2, weight: weight))
+            .fontWidth(.compressed)
     }
 
-    /// Etichette tecniche: monospaziate, maiuscole, spaziate.
-    func techFont(_ size: CGFloat = 10, weight: Font.Weight = .semibold) -> some View {
-        self.font(.system(size: size, weight: weight, design: .monospaced))
-            .tracking(0.9)
-            .textCase(.uppercase)
+    /// Didascalie: testo normale, solo più piccolo.
+    func techFont(_ size: CGFloat = 10, weight: Font.Weight = .medium) -> some View {
+        self.font(.system(size: size + 3, weight: weight))
     }
 }
 
 // MARK: - Superfici
 
 extension View {
-    func card(radius: CGFloat = 20, fill: Color = Ink.surface, stroke: Color = Ink.stroke) -> some View {
-        self.background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(stroke, lineWidth: 1)
-            )
+    /// Un piano appena più chiaro del fondo, senza bordi né angoli tondi.
+    func card(radius: CGFloat = 0, fill: Color = Ink.surface) -> some View {
+        self.background(fill)
     }
 
     func screen() -> some View {
         self.background(Ink.bg.ignoresSafeArea())
     }
 
-    /// Barra di navigazione scura e senza separatore chiaro.
+    /// Fascia di colore a tutta larghezza dentro una pagina con margini di 20 punti.
+    func band(_ color: Color) -> some View {
+        self.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 18)
+            .foregroundStyle(Ink.onTape)
+            .background(color)
+            .padding(.horizontal, -20)
+    }
+
     func darkNavigationBar() -> some View {
         self.toolbarBackground(Ink.bg, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
     }
 
-    /// Nasconde lo sfondo grigio dei Form di sistema.
+    /// La barra prende il colore della fascia che ha sotto.
+    func bandNavigationBar(_ color: Color) -> some View {
+        self.toolbarBackground(color, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
+    }
+
     func darkForm() -> some View {
         self.scrollContentBackground(.hidden)
             .background(Ink.bg.ignoresSafeArea())
-            .tint(Ink.accent)
     }
+}
+
+/// Modulo con le righe nei colori dell'app invece del grigio di sistema.
+struct InkForm<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Form {
+            Group { content() }.listRowBackground(Ink.surface)
+        }
+        // Gli interruttori accesi in gesso non si distinguerebbero dal pomello.
+        .toggleStyle(SwitchToggleStyle(tint: Ink.good))
+        .darkForm()
+    }
+}
+
+/// Riga sottile a tutta larghezza.
+struct Rule: View {
+    var body: some View { Rectangle().fill(Ink.stroke).frame(height: 1) }
 }
 
 // MARK: - Componenti
 
-/// Etichetta tecnica dentro un contorno sottile: risoluzione, fps, codec, durate.
+/// Un pezzo di nastro con una scritta. Senza colore è semplice testo.
 struct TechChip: View {
     let text: String
     var icon: String?
     var tint: Color = Ink.dim
-    var filled: Bool = false
+
+    private var isPlain: Bool { tint == Ink.dim || tint == Ink.faint }
 
     var body: some View {
-        HStack(spacing: 4) {
-            if let icon {
-                Image(systemName: icon).font(.system(size: 9, weight: .bold))
-            }
-            Text(text).techFont(9.5, weight: .bold).lineLimit(1)
+        HStack(spacing: 5) {
+            if let icon { Image(systemName: icon).font(.system(size: 11, weight: .semibold)) }
+            Text(text).font(.system(size: 13, weight: isPlain ? .regular : .semibold)).lineLimit(1)
         }
         .fixedSize()
-        .foregroundStyle(filled ? Ink.bg : tint)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 4)
-        .background {
-            if filled {
-                Capsule().fill(tint)
-            } else {
-                Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 1)
-            }
-        }
+        .foregroundStyle(isPlain ? tint : Ink.onTape)
+        .padding(.horizontal, isPlain ? 0 : 7)
+        .padding(.vertical, isPlain ? 0 : 3)
+        .background(isPlain ? Color.clear : tint)
     }
 }
 
-/// Intestazione di sezione: filetto + titolo tecnico + eventuale conteggio.
 struct SectionHeader: View {
     let title: String
     var trailing: String?
 
     var body: some View {
-        HStack(spacing: 8) {
-            Rectangle()
-                .fill(Ink.accent)
-                .frame(width: 14, height: 2)
-            Text(title).techFont(10, weight: .bold).foregroundStyle(Ink.dim)
-            Spacer()
-            if let trailing {
-                Text(trailing).techFont(10, weight: .bold).foregroundStyle(Ink.faint)
+        VStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(Ink.text)
+                Spacer()
+                if let trailing { Text(trailing).font(.system(size: 14)).foregroundStyle(Ink.dim) }
             }
+            Rule()
         }
+        .padding(.top, 10)
     }
 }
 
-/// Pulsante pieno con gradiente d'accento.
+/// Azione principale: un blocco pieno.
 struct AccentButtonStyle: ButtonStyle {
-    var tint: LinearGradient = Ink.accentGradient
+    var tint: Color = Ink.text
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.white)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(Ink.onTape)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(tint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: Ink.accent.opacity(configuration.isPressed ? 0.1 : 0.35), radius: 14, y: 6)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
+            .padding(.vertical, 15)
+            .background(tint)
+            .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 
-/// Pulsante secondario: solo contorno.
+/// Azione secondaria: solo contorno.
 struct OutlineButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 16, weight: .medium))
             .foregroundStyle(Ink.text)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 13)
-            .background(Ink.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Ink.strokeStrong, lineWidth: 1))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .padding(.vertical, 14)
+            .overlay(Rectangle().strokeBorder(Ink.strokeStrong, lineWidth: 1))
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
-/// Pulsante tondo da barra strumenti.
 struct GlyphButton: View {
     let icon: String
-    var active: Bool = false
-    var size: CGFloat = 38
+    let label: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: size * 0.4, weight: .semibold))
-                .foregroundStyle(active ? Ink.bg : Ink.text)
-                .frame(width: size, height: size)
-                .background {
-                    Circle().fill(active ? Ink.gold : Ink.surface)
-                }
-                .overlay(Circle().strokeBorder(active ? .clear : Ink.stroke, lineWidth: 1))
-                .contentShape(Circle())
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Ink.text)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 
-/// Bagliore colorato di sfondo, usato dietro le intestazioni.
-struct GlowBackdrop: View {
-    var color: Color
-    var height: CGFloat = 260
+/// Le strisce diagonali della tavoletta del ciak.
+struct SlateStripes: Shape {
+    var stripe: CGFloat = 44
 
-    var body: some View {
-        LinearGradient(colors: [color.opacity(0.35), color.opacity(0.06), .clear],
-                       startPoint: .top, endPoint: .bottom)
-            .frame(height: height)
-            .blur(radius: 30)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+    nonisolated func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let slant = rect.height * 0.6
+        var x = rect.minX - slant
+        while x < rect.maxX {
+            path.move(to: CGPoint(x: x, y: rect.maxY))
+            path.addLine(to: CGPoint(x: x + slant, y: rect.minY))
+            path.addLine(to: CGPoint(x: x + slant + stripe, y: rect.minY))
+            path.addLine(to: CGPoint(x: x + stripe, y: rect.maxY))
+            path.closeSubpath()
+            x += stripe * 2
+        }
+        return path
     }
 }
 
-/// Velo scuro dal basso: tiene leggibile il testo sopra le miniature.
-struct ScrimGradient: View {
+struct SlateBand: View {
+    var height: CGFloat = 64
+
     var body: some View {
-        LinearGradient(colors: [.clear, .black.opacity(0.15), .black.opacity(0.75)],
-                       startPoint: .center, endPoint: .bottom)
+        SlateStripes().fill(Ink.text).frame(height: height).background(Ink.surfaceHigh).clipped()
+            .accessibilityHidden(true)
     }
 }
 
@@ -235,11 +260,11 @@ struct ProgressOverlay: View {
         ZStack {
             Color.black.opacity(0.6).ignoresSafeArea()
             VStack(spacing: 14) {
-                ProgressView().tint(Ink.accent)
-                Text(text).techFont(10).foregroundStyle(Ink.dim)
+                ProgressView().tint(Ink.text)
+                Text(text).font(.system(size: 15)).foregroundStyle(Ink.text)
             }
             .padding(28)
-            .card(radius: 18, fill: Ink.surfaceHigh)
+            .background(Ink.surfaceHigh)
         }
     }
 }

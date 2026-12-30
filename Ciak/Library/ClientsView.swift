@@ -6,6 +6,7 @@ enum Route: Hashable {
     case day(UUID)
     case unassigned
     case payments
+    case package(client: UUID, package: UUID)
     case calendar
 }
 
@@ -34,21 +35,18 @@ struct ClientsView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottomTrailing) {
+            ZStack {
                 Ink.bg.ignoresSafeArea()
-                GlowBackdrop(color: Ink.accent, height: 340).opacity(0.5)
 
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: 0) {
                         header
                         content
                     }
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 110)
+                    .padding(.bottom, 40)
                 }
                 .scrollIndicators(.hidden)
-
-                addButton
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
@@ -57,6 +55,7 @@ struct ClientsView: View {
                 case .day(let id): ProjectDetailView(projectID: id)
                 case .unassigned: UnassignedView()
                 case .payments: PaymentsView()
+                case .package(let client, let package): PackageView(clientID: client, packageID: package)
                 case .calendar: CalendarView()
                 }
             }
@@ -74,31 +73,39 @@ struct ClientsView: View {
         let unassigned = store.projects(of: nil)
 
         if store.clients.isEmpty && unassigned.isEmpty {
-            EmptyStateView(icon: "person.crop.circle.badge.plus",
-                           title: "Nessun cliente",
+            EmptyStateView(title: "Nessun cliente",
                            message: "Aggiungi un cliente: dentro ci vanno le giornate di riprese, le clip e i pacchetti da farti pagare.",
                            actionTitle: "Aggiungi cliente") { addingClient = true }
                 .padding(.top, 40)
         }
 
         if !store.clients.isEmpty {
-            NavigationLink(value: Route.calendar) {
-                shortcut(icon: "calendar", title: "Calendario contenuti",
-                         value: "\(CalendarView.upcoming(in: store).count)", tint: Ink.accent)
+            HStack(spacing: 0) {
+                NavigationLink(value: Route.calendar) {
+                    counter("In calendario", "\(CalendarView.upcoming(in: store).count)", fill: Ink.surface, ink: Ink.text)
+                }
+                NavigationLink(value: Route.payments) {
+                    let due = store.totalDueCents
+                    counter("Da incassare", Formatters.euro(due),
+                            fill: due > 0 ? Ink.gold : Ink.surfaceHigh, ink: due > 0 ? Ink.onTape : Ink.text)
+                }
             }
             .buttonStyle(.plain)
-        }
-        if store.totalDueCents > 0 {
-            NavigationLink(value: Route.payments) {
-                shortcut(icon: "eurosign.circle.fill", title: "Da incassare",
-                         value: Formatters.euro(store.totalDueCents), tint: Ink.gold)
-            }
-            .buttonStyle(.plain)
+            .padding(.horizontal, -20)
         }
         if !unassigned.isEmpty {
             NavigationLink(value: Route.unassigned) {
-                shortcut(icon: "tray.fill", title: "Giornate da assegnare",
-                         value: "\(unassigned.count)", tint: Ink.dim)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Giornate da assegnare").font(.system(size: 16, weight: .medium))
+                        Spacer()
+                        Text("\(unassigned.count)").font(.system(size: 16, weight: .semibold))
+                    }
+                    .foregroundStyle(Ink.text)
+                    .padding(.vertical, 16)
+                    Rule()
+                }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -118,25 +125,20 @@ struct ClientsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Ciak").techFont(10, weight: .bold).foregroundStyle(Ink.accent)
-                    Text("Clienti").displayFont(40).foregroundStyle(Ink.text)
-                }
+            HStack(alignment: .bottom, spacing: 0) {
+                Text("Clienti").displayFont(58).foregroundStyle(Ink.text)
                 Spacer()
-                HStack(spacing: 8) {
-                    GlyphButton(icon: "lock.fill") { auth.lock(manual: true) }
-                    GlyphButton(icon: "gearshape.fill") { showSettings = true }
-                }
-                .padding(.top, 6)
+                GlyphButton(icon: "lock", label: "Blocca l'app") { auth.lock(manual: true) }
+                GlyphButton(icon: "gearshape", label: "Impostazioni") { showSettings = true }
+                GlyphButton(icon: "plus", label: "Nuovo cliente") { addingClient = true }
             }
 
             if store.clients.contains(where: \.isArchived) {
                 Button {
                     withAnimation(.snappy) { showArchived.toggle() }
                 } label: {
-                    TechChip(text: "archiviati", icon: showArchived ? "eye.fill" : "eye.slash",
-                             tint: showArchived ? Ink.accent : Ink.faint)
+                    Text(showArchived ? "Nascondi archiviati" : "Mostra archiviati")
+                        .font(.system(size: 15)).foregroundStyle(Ink.dim)
                 }
             }
             if store.clients.count > 3 {
@@ -147,30 +149,16 @@ struct ClientsView: View {
         .padding(.bottom, 8)
     }
 
-    private func shortcut(icon: String, title: String, value: String, tint: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 18)).foregroundStyle(tint)
-            Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.text)
-            Spacer()
-            Text(value).font(.system(size: 15, weight: .bold, design: .monospaced)).foregroundStyle(tint)
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Ink.faint)
+    private func counter(_ title: String, _ value: String, fill: Color, ink: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 14))
+            Text(value).displayFont(32).lineLimit(1).minimumScaleFactor(0.6)
         }
-        .padding(16)
-        .card(radius: 16)
-        .contentShape(Rectangle())
-    }
-
-    private var addButton: some View {
-        Button { addingClient = true } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 21, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 58, height: 58)
-                .background(Ink.accentGradient, in: Circle())
-                .shadow(color: Ink.accent.opacity(0.45), radius: 18, y: 8)
-        }
-        .padding(.trailing, 22)
-        .padding(.bottom, 28)
+        .foregroundStyle(ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .background(fill)
     }
 }
 
@@ -179,31 +167,27 @@ struct ClientCard: View {
     @Environment(LibraryStore.self) private var store
 
     var body: some View {
-        let days = store.projects(of: client.id)
-        let accent = Color.project(client.colorIndex)
-        HStack(spacing: 14) {
-            Text(String(client.name.prefix(1)).uppercased())
-                .displayFont(24)
-                .foregroundStyle(accent)
-                .frame(width: 50, height: 50)
-                .background(accent.opacity(0.14), in: Circle())
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(client.name).displayFont(23).foregroundStyle(Ink.text).lineLimit(1)
-                HStack(spacing: 6) {
-                    TechChip(text: days.count == 1 ? "1 giornata" : "\(days.count) giornate")
-                    if client.hasUnpaid {
-                        TechChip(text: "da pagare \(Formatters.euro(client.dueCents))", tint: Ink.gold)
-                    } else if !client.packages.isEmpty {
-                        TechChip(text: "pagato", icon: "checkmark", tint: Ink.good)
-                    }
+        let days = Formatters.count(store.projects(of: client.id).count, "giornata", "giornate")
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                ClientPhoto(client: client, width: 62, height: 78)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(client.name).displayFont(30).foregroundStyle(Ink.text).lineLimit(1)
+                    Text(client.person.isEmpty ? days : "\(client.person), \(days)")
+                        .font(.system(size: 14)).foregroundStyle(Ink.dim).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if client.hasOverdue {
+                    TechChip(text: "scaduto", tint: Ink.live)
+                } else if client.dueCents > 0 {
+                    TechChip(text: Formatters.euro(client.dueCents), tint: Ink.gold)
+                } else if !client.packages.isEmpty {
+                    TechChip(text: "saldato")
                 }
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Ink.faint)
+            .padding(.vertical, 12)
+            Rule()
         }
-        .padding(14)
-        .card()
         .contentShape(Rectangle())
         .opacity(client.isArchived ? 0.55 : 1)
     }

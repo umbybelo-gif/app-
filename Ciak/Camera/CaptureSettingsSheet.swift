@@ -9,7 +9,7 @@ struct CaptureSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            InkForm {
                 Section("Risoluzione") {
                     Picker("Risoluzione", selection: resolutionBinding) {
                         ForEach(camera.availableResolutions) { resolution in

@@ -279,32 +279,258 @@ extension Project {
 
 // MARK: - Cliente e pacchetti
 
-/// Un pacchetto venduto al cliente. Solo un promemoria: niente fatture.
+enum PaymentMethod: String, Codable, CaseIterable, Identifiable {
+    case transfer, cash, card, paypal, other
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .transfer: return "Bonifico"
+        case .cash: return "Contanti"
+        case .card: return "Carta"
+        case .paypal: return "PayPal"
+        case .other: return "Altro"
+        }
+    }
+}
+
+struct Payment: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var amountCents: Int
+    var date: Date = Date()
+    var method: PaymentMethod = .transfer
+    var note: String = ""
+}
+
+enum PackageStatus {
+    case paid, partial, unpaid, overdue
+
+    var label: String {
+        switch self {
+        case .paid: return "Saldato"
+        case .partial: return "Acconto"
+        case .unpaid: return "Da pagare"
+        case .overdue: return "Scaduto"
+        }
+    }
+}
+
+/// Un pacchetto venduto al cliente, con acconti e saldo. Solo un promemoria: niente fatture.
 struct ServicePackage: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var title: String
+    var details: String = ""
+    /// Quanti contenuti comprende. Zero se non è un pacchetto a numero.
+    var contentCount: Int = 0
     /// In centesimi: con i decimali i totali accumulerebbero errori.
     var amountCents: Int = 0
     var date: Date = Date()
-    /// Nil finché il cliente non ha pagato.
-    var paidAt: Date? = nil
+    var dueDate: Date? = nil
+    var payments: [Payment] = []
 
-    var isPaid: Bool { paidAt != nil }
+    enum CodingKeys: String, CodingKey {
+        case id, title, details, contentCount, amountCents, date, dueDate, payments
+    }
+
+    var paidCents: Int { payments.reduce(0) { $0 + $1.amountCents } }
+    var dueCents: Int { max(amountCents - paidCents, 0) }
+    var isPaid: Bool { dueCents == 0 }
+
+    /// Una scadenza vale fino alla fine del suo giorno.
+    func status(on day: Date = Date()) -> PackageStatus {
+        if isPaid { return .paid }
+        if let dueDate, Calendar.current.startOfDay(for: dueDate) < Calendar.current.startOfDay(for: day) {
+            return .overdue
+        }
+        return payments.isEmpty ? .unpaid : .partial
+    }
+
+    /// Lo stesso pacchetto, da pagare, spostato avanti di un mese.
+    func nextMonth() -> ServicePackage {
+        func shift(_ date: Date) -> Date { Calendar.current.date(byAdding: .month, value: 1, to: date) ?? date }
+        return ServicePackage(title: title, details: details, contentCount: contentCount,
+                              amountCents: amountCents, date: shift(date), dueDate: dueDate.map(shift))
+    }
+}
+
+extension ServicePackage {
+    private enum LegacyKeys: String, CodingKey { case paidAt }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        details = try c.decodeIfPresent(String.self, forKey: .details) ?? ""
+        contentCount = try c.decodeIfPresent(Int.self, forKey: .contentCount) ?? 0
+        let amount = try c.decodeIfPresent(Int.self, forKey: .amountCents) ?? 0
+        amountCents = amount
+        date = try c.decodeIfPresent(Date.self, forKey: .date) ?? Date()
+        dueDate = try c.decodeIfPresent(Date.self, forKey: .dueDate)
+        payments = try c.decodeIfPresent([Payment].self, forKey: .payments) ?? []
+
+        // Prima c'era solo "pagato il": diventa un unico pagamento dell'intero importo.
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        if payments.isEmpty, amount > 0, let paidAt = try legacy.decodeIfPresent(Date.self, forKey: .paidAt) {
+            payments = [Payment(amountCents: amount, date: paidAt, method: .other)]
+        }
+    }
 }
 
 struct Client: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var name: String
-    var contact: String = ""
+    var person: String = ""
+    var sector: String = ""
+    var phone: String = ""
+    var email: String = ""
+    var address: String = ""
+    var instagram: String = ""
+    var tiktok: String = ""
+    var website: String = ""
     var notes: String = ""
+    /// Nome del file in Documents/Clients.
+    var photoFile: String? = nil
     var createdAt: Date = Date()
     var colorIndex: Int = 0
     var isArchived: Bool = false
     var packages: [ServicePackage] = []
     var driveFolderID: String? = nil
 
-    var dueCents: Int { packages.filter { !$0.isPaid }.reduce(0) { $0 + $1.amountCents } }
-    var hasUnpaid: Bool { packages.contains { !$0.isPaid } }
+    enum CodingKeys: String, CodingKey {
+        case id, name, person, sector, phone, email, address, instagram, tiktok, website, notes
+        case photoFile, createdAt, colorIndex, isArchived, packages, driveFolderID
+    }
+
+    var dueCents: Int { packages.reduce(0) { $0 + $1.dueCents } }
+    var hasOverdue: Bool { packages.contains { $0.status() == .overdue } }
+}
+
+extension Client {
+    private enum LegacyKeys: String, CodingKey { case contact }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func text(_ key: CodingKeys) throws -> String { try c.decodeIfPresent(String.self, forKey: key) ?? "" }
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        person = try text(.person)
+        sector = try text(.sector)
+        phone = try text(.phone)
+        email = try text(.email)
+        address = try text(.address)
+        instagram = try text(.instagram)
+        tiktok = try text(.tiktok)
+        website = try text(.website)
+        notes = try text(.notes)
+        photoFile = try c.decodeIfPresent(String.self, forKey: .photoFile)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        colorIndex = try c.decodeIfPresent(Int.self, forKey: .colorIndex) ?? 0
+        isArchived = try c.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+        packages = try c.decodeIfPresent([ServicePackage].self, forKey: .packages) ?? []
+        driveFolderID = try c.decodeIfPresent(String.self, forKey: .driveFolderID)
+
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        if let contact = try legacy.decodeIfPresent(String.self, forKey: .contact) { adopt(contact) }
+    }
+
+    /// Smista il vecchio campo unico "contatto". Ciò che non si riconosce finisce nelle note, mai perso.
+    private mutating func adopt(_ contact: String) {
+        let parts = contact.components(separatedBy: CharacterSet(charactersIn: ",;\n"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        for part in parts {
+            let digits = part.filter(\.isNumber).count
+            if email.isEmpty, part.contains("@"), !part.hasPrefix("@"), part.contains("."), !part.contains(" ") {
+                email = part
+            } else if instagram.isEmpty, part.hasPrefix("@") || part.contains("instagram.com"),
+                      let handle = ContactLink.handle(part) {
+                instagram = handle
+            } else if phone.isEmpty, digits >= 6, part.allSatisfy({ $0.isNumber || " +-/().".contains($0) }) {
+                phone = part
+            } else {
+                notes += (notes.isEmpty ? "" : "\n") + "Contatto: \(part)"
+            }
+        }
+    }
+}
+
+// MARK: - Collegamenti ai contatti
+
+enum ContactLink {
+    /// "@nailash", "instagram.com/nailash/" o "https://www.tiktok.com/@nailash?x=1" → "nailash".
+    static func handle(_ text: String) -> String? {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let end = t.firstIndex(where: { $0 == "?" || $0 == "#" }) { t = String(t[..<end]) }
+        if t.contains("/") { t = t.split(separator: "/").last.map(String.init) ?? "" }
+        if t.hasPrefix("@") { t.removeFirst() }
+        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._")
+        guard !t.isEmpty, t.count <= 30, t.allSatisfy(allowed.contains) else { return nil }
+        return t
+    }
+
+    static func instagramApp(_ text: String) -> URL? {
+        handle(text).flatMap { URL(string: "instagram://user?username=\($0)") }
+    }
+    static func instagramWeb(_ text: String) -> URL? {
+        handle(text).flatMap { URL(string: "https://www.instagram.com/\($0)/") }
+    }
+    static func tiktok(_ text: String) -> URL? {
+        handle(text).flatMap { URL(string: "https://www.tiktok.com/@\($0)") }
+    }
+
+    static func phone(_ text: String) -> URL? {
+        let digits = dialable(text)
+        return digits.count >= 3 ? URL(string: "tel:\(digits)") : nil
+    }
+
+    private static func dialable(_ text: String) -> String {
+        let digits = text.filter { ("0"..."9").contains($0) }
+        return text.trimmingCharacters(in: .whitespaces).hasPrefix("+") ? "+" + digits : digits
+    }
+
+    /// WhatsApp vuole il prefisso internazionale: senza, si assume l'Italia.
+    static func whatsApp(_ text: String, message: String = "") -> URL? {
+        var digits = dialable(text)
+        if digits.hasPrefix("+") { digits.removeFirst() }
+        else if digits.hasPrefix("00") { digits.removeFirst(2) }
+        else { digits = "39" + digits }
+        guard digits.count >= 8 else { return nil }
+        var components = URLComponents(string: "https://wa.me/\(digits)")
+        if !message.isEmpty { components?.queryItems = [URLQueryItem(name: "text", value: message)] }
+        return components?.url
+    }
+
+    static func email(_ text: String) -> URL? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.contains("@"), !t.contains(" ") else { return nil }
+        return URL(string: "mailto:\(t)")
+    }
+
+    static func website(_ text: String) -> URL? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.contains("."), !t.contains(" ") else { return nil }
+        let lower = t.lowercased()
+        if lower.hasPrefix("https://") || lower.hasPrefix("http://") { return URL(string: t) }
+        return t.contains(":") ? nil : URL(string: "https://\(t)")
+    }
+
+    static func map(_ text: String) -> URL? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        var components = URLComponents(string: "https://maps.apple.com/")
+        components?.queryItems = [URLQueryItem(name: "q", value: t)]
+        return components?.url
+    }
+
+    static func reminder(for package: ServicePackage, client: Client) -> String {
+        let first = client.person.split(separator: " ").first.map(String.init) ?? client.name
+        var text = "Ciao \(first), ti ricordo il pagamento di \(Formatters.euro(package.dueCents)) per \(package.title)"
+        if let due = package.dueDate {
+            text += package.status() == .overdue ? ", scaduto il " : ", in scadenza il "
+            text += Formatters.day.string(from: due)
+        }
+        return text + ". Grazie!"
+    }
 }
 
 // MARK: - File dell'archivio
@@ -384,6 +610,22 @@ enum Formatters {
         return f
     }()
 
+    static let dayNumber: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "dd"
+        return f
+    }()
+
+    static let monthShort: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "MMM"
+        return f
+    }()
+
+    /// "1 clip", "3 giornate".
+    static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+
     static let hour: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "it_IT")
@@ -405,6 +647,11 @@ enum Formatters {
         f.currencyCode = "EUR"
         if cents % 100 == 0 { f.maximumFractionDigits = 0 }
         return f.string(from: NSNumber(value: Double(cents) / 100)) ?? "€ \(cents / 100)"
+    }
+
+    /// L'importo come lo scriveresti in un campo: "800" o "99,50".
+    static func editable(_ cents: Int) -> String {
+        cents % 100 == 0 ? "\(cents / 100)" : String(format: "%d,%02d", cents / 100, cents % 100)
     }
 
     /// Legge "1.250,50", "1250.50", "1.250" o "300 €". Nil se non è un importo.

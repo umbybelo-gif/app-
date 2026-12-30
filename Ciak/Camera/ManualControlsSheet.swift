@@ -14,7 +14,7 @@ struct ManualControlsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            InkForm {
                 Section("Messa a fuoco") {
                     Toggle("Fuoco manuale", isOn: Binding(
                         get: { camera.isFocusLocked },

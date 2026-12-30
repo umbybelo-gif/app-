@@ -11,18 +11,14 @@ struct LockView: View {
     var body: some View {
         ZStack {
             Ink.bg.ignoresSafeArea()
-            RadialGradient(colors: [Ink.accent.opacity(0.28), .clear],
-                           center: .init(x: 0.5, y: 0.22), startRadius: 10, endRadius: 320)
-                .ignoresSafeArea()
-
             VStack(spacing: 0) {
                 Spacer()
 
-                VStack(spacing: 6) {
-                    ClapperMark(size: 56)
-                    Text("Ciak").displayFont(52).foregroundStyle(Ink.text)
-                    Text("archivio riservato").techFont(10).foregroundStyle(Ink.faint)
+                VStack(alignment: .leading, spacing: 18) {
+                    SlateBand(height: 76)
+                    Text("Ciak").displayFont(84).foregroundStyle(Ink.text).padding(.horizontal, 28)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Spacer()
 
@@ -52,11 +48,11 @@ struct LockView: View {
                         Button(action: attemptUnlock) {
                             Image(systemName: "arrow.right")
                                 .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(password.isEmpty ? Ink.faint : .white)
+                                .foregroundStyle(password.isEmpty ? Ink.faint : Ink.onTape)
                                 .frame(width: 50, height: 50)
                                 .background {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(password.isEmpty ? AnyShapeStyle(Ink.surface) : AnyShapeStyle(Ink.accentGradient))
+                                    Rectangle()
+                                        .fill(password.isEmpty ? Ink.surface : Ink.text)
                                 }
                         }
                         .disabled(password.isEmpty)
@@ -115,14 +111,10 @@ struct PasswordSetupView: View {
     var body: some View {
         ZStack {
             Ink.bg.ignoresSafeArea()
-            RadialGradient(colors: [Ink.accent.opacity(0.25), .clear],
-                           center: .init(x: 0.5, y: 0.15), startRadius: 10, endRadius: 340)
-                .ignoresSafeArea()
-
             ScrollView {
                 VStack(spacing: 22) {
                     VStack(spacing: 10) {
-                        ClapperMark(size: 52)
+                        SlateBand(height: 60).padding(.horizontal, -28).padding(.bottom, 12)
                         Text("Proteggi l'archivio").displayFont(32).foregroundStyle(Ink.text)
                         Text("Scegli una password di almeno 6 caratteri. Aprirà l'app; se il tuo iPhone ha \(auth.biometricsAvailable ? auth.biometryLabel : "la biometria"), potrai usare anche quello.")
                             .font(.system(size: 13))
@@ -175,42 +167,12 @@ struct PasswordSetupView: View {
     }
 }
 
-/// Il simbolo dell'app: una claquette stilizzata, disegnata a codice.
-struct ClapperMark: View {
-    var size: CGFloat = 56
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                .fill(Ink.surfaceHigh)
-                .overlay(
-                    RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                        .strokeBorder(Ink.strokeStrong, lineWidth: 1)
-                )
-
-            // Le strisce diagonali della tavoletta.
-            HStack(spacing: size * 0.09) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Rectangle()
-                        .fill(Ink.accent)
-                        .frame(width: size * 0.09)
-                }
-            }
-            .rotationEffect(.degrees(18))
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-        }
-        .frame(width: size, height: size)
-        .shadow(color: Ink.accent.opacity(0.35), radius: 18, y: 8)
-    }
-}
-
 /// Copre i contenuti nel selettore app.
 struct PrivacyShield: View {
     var body: some View {
         ZStack {
             Ink.bg.ignoresSafeArea()
-            ClapperMark(size: 54)
+            SlateBand(height: 76)
         }
     }
 }

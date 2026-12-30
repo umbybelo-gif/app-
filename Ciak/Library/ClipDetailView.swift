@@ -29,7 +29,7 @@ struct ClipDetailView: View {
             if let clip {
                 content(clip)
             } else {
-                EmptyStateView(icon: "film.stack", title: "Clip non trovata",
+                EmptyStateView(title: "Clip non trovata",
                                message: "È stata eliminata o spostata.")
             }
         }
@@ -72,8 +72,8 @@ struct ClipDetailView: View {
                                  contentMode: .fit)
                     .frame(maxWidth: .infinity)
                     .background(Color.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .clipShape(Rectangle())
+                    .overlay(Rectangle()
                         .strokeBorder(Ink.stroke, lineWidth: 1))
                 }
 
@@ -103,7 +103,7 @@ struct ClipDetailView: View {
 
     private func downloadCard(_ clip: Clip) -> some View {
         VStack(spacing: 14) {
-            ClipThumbnail(clip: clip, url: store.url(for: clip), cornerRadius: 12)
+            ClipThumbnail(clip: clip, url: store.url(for: clip), cornerRadius: 0)
                 .aspectRatio(clip.aspectRatio, contentMode: .fit)
                 .frame(maxHeight: 280)
                 .opacity(0.6)
@@ -144,10 +144,10 @@ struct ClipDetailView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 13)
             .background {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                Rectangle()
                     .fill(clip.isSelect ? Ink.gold : Ink.surface)
             }
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .overlay(Rectangle()
                 .strokeBorder(clip.isSelect ? .clear : Ink.gold.opacity(0.35), lineWidth: 1))
         }
         .buttonStyle(.plain)

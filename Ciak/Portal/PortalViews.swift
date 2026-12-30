@@ -204,7 +204,7 @@ struct CalendarView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if days.isEmpty {
-                    EmptyStateView(icon: "calendar", title: "Niente in programma",
+                    EmptyStateView(title: "Niente in programma",
                                    message: "Apri una clip e tocca “Pubblicazione” per darle una data.")
                 }
                 ForEach(days, id: \.day) { group in
@@ -269,7 +269,7 @@ struct PortalAccessView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            InkForm {
                 if portal.isConnected {
                     Section {
                         ForEach(emails, id: \.self) { email in
@@ -336,7 +336,7 @@ struct PortalSettingsView: View {
     @State private var message: String?
 
     var body: some View {
-        Form {
+        InkForm {
             if portal.isConnected {
                 Section {
                     Label("Portale collegato", systemImage: "checkmark.circle.fill").foregroundStyle(Ink.good)

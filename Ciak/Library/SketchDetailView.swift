@@ -31,18 +31,17 @@ struct SketchDetailView: View {
     var body: some View {
         ZStack {
             Ink.bg.ignoresSafeArea()
-            GlowBackdrop(color: accent, height: 240).opacity(0.7)
 
             if let sketch {
                 content(sketch)
             } else {
-                EmptyStateView(icon: "questionmark.folder", title: "Clip non trovata",
+                EmptyStateView(title: "Clip non trovata",
                                message: "Potrebbe essere stata eliminata.")
             }
         }
         .navigationTitle(sketch?.title ?? "Clip")
         .navigationBarTitleDisplayMode(.inline)
-        .darkNavigationBar()
+        .bandNavigationBar(accent)
         .toolbar { toolbar }
         .safeAreaInset(edge: .bottom) { bottomBar }
         .fullScreenCover(isPresented: $showCamera) { CameraScreen(target: target) }
@@ -102,8 +101,7 @@ struct SketchDetailView: View {
 
                 if sketch.clips.isEmpty {
                     VStack(spacing: 10) {
-                        EmptyStateView(icon: "video.badge.plus",
-                                       title: "Nessuna ripresa",
+                        EmptyStateView(title: "Nessuna ripresa",
                                        message: "Premi il pulsante rosso per girare la prima ripresa, oppure aggiungi un video che hai già.")
                         Button("Importa un video") { showPhotoImport = true }
                             .buttonStyle(OutlineButtonStyle())
@@ -127,32 +125,36 @@ struct SketchDetailView: View {
     }
 
     private func hero(_ sketch: Sketch) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(project?.name ?? "").techFont(10, weight: .bold).foregroundStyle(accent)
+        VStack(alignment: .leading, spacing: 6) {
+            Text([store.client(project?.clientID)?.name, project?.name].compactMap { $0 }.joined(separator: ", "))
+                .font(.system(size: 16, weight: .semibold))
+            Text(sketch.title).displayFont(46).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text(summary(sketch)).font(.system(size: 15))
+                Spacer()
                 Menu {
                     StatusOptions(target: target, status: sketch.status)
                 } label: {
-                    TechChip(text: sketch.status.label, icon: sketch.status.icon, tint: sketch.status.tint)
-                }
-            }
-            Text(sketch.title)
-                .displayFont(32)
-                .foregroundStyle(Ink.text)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 6) {
-                TechChip(text: "\(sketch.clips.count) riprese", tint: accent)
-                if sketch.selectsCount > 0 {
-                    TechChip(text: "\(sketch.selectsCount) buone", icon: "star.fill", tint: Ink.gold)
-                }
-                if sketch.totalDuration > 0 {
-                    TechChip(text: Formatters.duration(sketch.totalDuration), icon: "clock")
+                    HStack(spacing: 6) {
+                        Text(sketch.status.label)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(sketch.status.tint)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 40)
+                    .background(Ink.onTape)
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 4)
+        .band(accent)
+    }
+
+    private func summary(_ sketch: Sketch) -> String {
+        var parts = [Formatters.count(sketch.clips.count, "ripresa", "riprese")]
+        if sketch.selectsCount > 0 { parts.append(Formatters.count(sketch.selectsCount, "buona", "buone")) }
+        if sketch.totalDuration > 0 { parts.append(Formatters.duration(sketch.totalDuration)) }
+        return parts.joined(separator: ", ")
     }
 
     private func deliveryCard(_ sketch: Sketch, link: String) -> some View {
@@ -296,18 +298,18 @@ struct SketchDetailView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 14)
-                .background(.ultraThinMaterial)
+                .background(Ink.surfaceHigh)
             } else {
                 HStack(spacing: 10) {
                     Button {
                         showCamera = true
                     } label: {
                         HStack(spacing: 8) {
-                            Circle().fill(Ink.live).frame(width: 10, height: 10)
+                            Circle().fill(Ink.onTape).frame(width: 10, height: 10)
                             Text("Registra ciak \(sketch?.nextTake ?? 1)")
                         }
                     }
-                    .buttonStyle(AccentButtonStyle())
+                    .buttonStyle(AccentButtonStyle(tint: Ink.live))
 
                     Menu {
                         Button { sendToEditing(.all) } label: { Label("Invia tutte le riprese", systemImage: "paperplane") }
@@ -316,7 +318,7 @@ struct SketchDetailView: View {
                         Image(systemName: "paperplane.fill")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(Ink.text)
-                            .frame(width: 50, height: 50)
+                            .frame(width: 52, height: 52)
                             .card(radius: 14, fill: Ink.surfaceHigh)
                     }
                     .disabled(sketch?.clips.isEmpty ?? true)
@@ -328,17 +330,14 @@ struct SketchDetailView: View {
                         Image(systemName: "plus")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(Ink.text)
-                            .frame(width: 50, height: 50)
+                            .frame(width: 52, height: 52)
                             .card(radius: 14, fill: Ink.surfaceHigh)
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
                 .padding(.bottom, 10)
-                .background(
-                    LinearGradient(colors: [Ink.bg.opacity(0), Ink.bg.opacity(0.92), Ink.bg],
-                                   startPoint: .top, endPoint: .bottom)
-                )
+                .background(Ink.bg)
             }
         }
     }
@@ -497,15 +496,14 @@ struct ClipCard: View {
                 // Il riquadro prende la forma del girato: i verticali restano verticali.
                 ClipThumbnail(clip: clip, url: url, cornerRadius: 0)
                     .aspectRatio(clip.aspectRatio, contentMode: .fit)
-                    .overlay(ScrimGradient())
 
                 HStack(spacing: 5) {
                     Text(String(format: "%02d", clip.take))
-                        .font(.system(size: 13, weight: .black, design: .monospaced))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
+                        .font(.system(size: 17, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Ink.onTape)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                        .background(clip.isSelect ? Ink.gold : Ink.text)
 
                     if clip.isOffloaded || clip.driveFileID != nil {
                         Image(systemName: clip.isOffloaded ? "icloud.and.arrow.down" : "checkmark.icloud")
@@ -522,15 +520,14 @@ struct ClipCard: View {
                             .background(.black.opacity(0.55), in: Circle())
                     }
                 }
-                .padding(8)
             }
             .overlay(alignment: .bottomTrailing) {
                 Text(clip.durationLabel)
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+                    .background(.black.opacity(0.5), in: Rectangle())
                     .padding(8)
             }
 
@@ -541,7 +538,7 @@ struct ClipCard: View {
                     .lineLimit(1)
                 if !clip.note.isEmpty {
                     Text(clip.note)
-                        .font(.system(size: 11))
+                        .font(.system(size: 13))
                         .foregroundStyle(Ink.dim)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -551,10 +548,10 @@ struct ClipCard: View {
             .padding(9)
         }
         .background(Ink.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(Rectangle())
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(selected ? Ink.accent : (clip.isSelect ? Ink.gold.opacity(0.55) : Ink.stroke),
+            Rectangle()
+                .strokeBorder(selected ? Ink.accent : (clip.isSelect ? Ink.gold : Color.clear),
                               lineWidth: selected || clip.isSelect ? 2 : 1)
         )
     }

@@ -187,25 +187,18 @@ per far arrivare il materiale a un agente usa **Inoltra**, oppure fagli controll
 
 ### Icona
 
-L'icona è **disegnata a codice**, non esportata da un editor: `Tools/make_icon.py`
-la genera e la scrive direttamente nel catalogo risorse.
-
-    python3 Tools/make_icon.py
-
-Colori, inclinazione della tavoletta e numero di denti sono variabili in cima al file,
-così è modificabile senza ridisegnarla. Lo script produce anche
-`Tools/preview/icon-preview.png` con l'icona grande e nelle misure in cui la vedrai
-davvero sul telefono: a 40 px molti dettagli spariscono, e conviene verificarlo prima.
+Disegnata a codice: `python3 Tools/make_icon.py`. Colori e inclinazione sono in cima al file.
 
 ### Aspetto
 
-Interfaccia **sempre scura**, pensata per il set e per la sala montaggio: nero profondo,
-superfici stratificate, un accento arancione e l'oro riservato ai ciak buoni. Titoli
-condensati, dati tecnici in monospaziato. Non c'è modalità chiara: l'app forza il tema
-scuro anche nei fogli di sistema e nella schermata di avvio.
+Riprende il foglio di camera del set: fondo lavagna, righe sottili, titoli stretti da locandina, etichette
+come pezzi di nastro. Il colore ha sempre un significato: ogni cliente ha il suo, il **giallo** sono soldi da
+incassare e riprese buone, il **rosso** è registrazione o pagamento scaduto. Le regole sono in
+`Ciak/Common/Theme.swift`. L'interfaccia è sempre scura.
 
 ### Clienti e organizzazione
-- **Clienti** con contatto, note private e pacchetti.
+- **Clienti** con foto, referente, settore, telefono, email, indirizzo, Instagram, TikTok, sito e note
+  private. Da lì chiami, scrivi su WhatsApp o apri il profilo Instagram.
 - **Giornate** con data, note, archiviazione. Quelle nate prima dei clienti sono in "Giornate da assegnare":
   tieni premuto per assegnarle.
 - **Clip** con copione e istruzioni per chi monta, e stato: da girare, girata, inviata, in montaggio,
@@ -213,8 +206,9 @@ scuro anche nei fogli di sistema e nella schermata di avvio.
 - **Riprese** numerate da sole, con nota e stella "buona".
 
 ### Pagamenti
-Per ogni pacchetto: nome, importo, data, pagato sì/no e quando. "Da incassare" mostra il totale e chi
-deve pagare. È un promemoria: nessuna fattura.
+Per ogni pacchetto: cosa comprende, importo, scadenza e pagamenti ricevuti, con data e metodo. L'app calcola
+da sola acconto, saldo e scaduto. "Da incassare" mostra scaduti, prossime scadenze e incassi degli ultimi mesi.
+Da un pacchetto puoi preparare un promemoria WhatsApp o ripeterlo il mese dopo. Nessuna fattura.
 
 ### Calendario e portale clienti
 Ogni clip ha data, piattaforma, testo del post e video montato. "Calendario contenuti" li mostra per tutti

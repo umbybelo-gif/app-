@@ -18,7 +18,7 @@ struct ConnectionsView: View {
     private var google: GoogleAuth { delivery.google }
 
     var body: some View {
-        Form {
+        InkForm {
             driveSection
             telegramSection
             if google.isConnected { backupSection }
@@ -164,8 +164,7 @@ struct RecoveryView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                EmptyStateView(icon: "externaldrive.badge.exclamationmark",
-                               title: "Archivio non leggibile",
+                EmptyStateView(title: "Archivio non leggibile",
                                message: "I video sono ancora sul telefono e non verrà cancellato nulla. Non disinstallare l'app.")
                 Text(store.loadError ?? "").font(.system(size: 12)).foregroundStyle(Ink.faint)
                 Button("Riprova") { store.retryLoad() }.buttonStyle(AccentButtonStyle())
