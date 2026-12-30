@@ -1,9 +1,11 @@
-# Ciak — archivio video per content creator
+# Ciak — clienti, riprese e consegna del materiale
 
-App iOS **nativa e locale** per girare, organizzare ed esportare i video di lavoro.
-Niente account, niente cloud, niente rete: tutto resta sul tuo iPhone.
+App iOS **nativa** per chi crea contenuti: gira, organizza per cliente, tiene traccia dei
+pagamenti e manda il materiale a chi monta.
 
-Struttura: **Progetto → Sketch → Ciak (clip)**.
+Struttura: **Cliente → Giornata → Clip → Riprese (ciak)**.
+
+I video restano sul telefono finché non sei tu a inviarli su Google Drive.
 
 ---
 
@@ -127,7 +129,7 @@ e premi **▶︎ Run**. Non serve firmare nulla né collegare niente.
 - Password dell'app, blocco automatico, schermo oscurato.
 - **Face ID simulato**: menu **Features › Face ID › Enrolled**, poi allo sblocco
   **Features › Face ID › Matching Face** (per provare il rifiuto, *Non-matching Face*).
-- Progetti, sketch, ciak, note, copione, stella "buona", spostamenti, ricerca.
+- Clienti, giornate, clip, riprese, pagamenti, note, copione, stella "buona", spostamenti, ricerca.
 - Miniature, riproduzione, esportazione `.zip`, salvataggio in Foto, condivisione.
 
 **Cosa NON funziona nel Simulatore**
@@ -138,13 +140,46 @@ e premi **▶︎ Run**. Non serve firmare nulla né collegare niente.
 
 **Come riempirla comunque di video**
 
-Nella schermata "Fotocamera non disponibile", e nel menu ⋯ di ogni sketch, trovi
+Nella schermata "Fotocamera non disponibile", e nel menu ⋯ di ogni clip, trovi
 **Importa da Foto** e **Importa da File**: aggiungono al ciak un video che hai già,
 copiandolo nell'archivio dell'app esattamente come una registrazione.
 Nel dettaglio della clip il campo *Origine* distingue "Girato con Ciak" da "Importato".
 
 Per avere qualche video nel Simulatore basta **trascinare un file `.mov` o `.mp4`
 sulla finestra del Simulatore**: finisce nell'app Foto e da lì lo importi.
+
+---
+
+## Collegare Google Drive
+
+Si fa una volta sola ed è gratis. Google può spostare qualche voce, ma i passaggi sono questi.
+
+1. Apri <https://console.cloud.google.com> e crea un progetto, per esempio "Ciak".
+2. **API e servizi › Libreria** → cerca **Google Drive API** → **Abilita**.
+3. **Google Auth Platform** (o "Schermata consenso OAuth") → inserisci nome dell'app ed email,
+   tipo di pubblico **Esterno**.
+4. In **Pubblico** premi **Pubblica app**. Se resta in "Test", Google ti scollega ogni 7 giorni.
+5. **Client › Crea client** → tipo **iOS** → ID pacchetto **`com.sector95.ciak`** → **Crea**.
+6. Copia l'**ID client** (finisce con `.apps.googleusercontent.com`).
+7. Sul telefono: **Ciak › ingranaggio › Invio al montaggio** → incollalo → **Collega Google Drive**.
+
+Ciak può vedere solo i file che crea lei, non il resto del tuo Drive.
+
+**Per il team:** dopo il primo invio, da Google Drive condividi la cartella **Ciak** con chi monta.
+Tutto ciò che arriva dopo è già condiviso.
+
+**Sul computer:** installa **Google Drive per desktop** con lo stesso account. La cartella Ciak compare
+nel Finder (o in Esplora file) e i video si trascinano direttamente nel programma di montaggio.
+
+## Collegare Telegram
+
+1. Su Telegram scrivi a **@BotFather**, comando `/newbot`, e copia il token.
+2. Scrivi un messaggio al tuo nuovo bot, oppure aggiungilo al gruppo di chi monta.
+3. In **Ciak › ingranaggio › Invio al montaggio** incolla il token, premi **Trova la chat**, scegli la
+   chat e fai un messaggio di prova.
+
+Usa un bot dedicato, non quello del tuo agente AI. I bot di solito non leggono i messaggi di altri bot:
+per far arrivare il materiale a un agente usa **Inoltra**, oppure fagli controllare la cartella Drive.
 
 ---
 
@@ -169,12 +204,29 @@ superfici stratificate, un accento arancione e l'oro riservato ai ciak buoni. Ti
 condensati, dati tecnici in monospaziato. Non c'è modalità chiara: l'app forza il tema
 scuro anche nei fogli di sistema e nella schermata di avvio.
 
-### Organizzazione
-- **Progetti** con nome, colore, note, archiviazione.
-- **Sketch** dentro ogni progetto, con copione/note e stato "completato".
-- **Ciak** numerati automaticamente (Ciak 1, Ciak 2, …), con nota per ciascuno e stella "buona"
-  per marcare la ripresa da usare in montaggio.
-- Ricerca su progetti e sketch, spostamento di clip da uno sketch all'altro, riordino.
+### Clienti e organizzazione
+- **Clienti** con contatto, note private e pacchetti.
+- **Giornate** con data, note, archiviazione. Quelle nate prima dei clienti sono in "Giornate da assegnare":
+  tieni premuto per assegnarle.
+- **Clip** con copione e istruzioni per chi monta, e stato: da girare, girata, inviata, in montaggio,
+  consegnata, pubblicata. "Lista clip da girare" ne crea tante in una volta, una per riga.
+- **Riprese** numerate da sole, con nota e stella "buona".
+
+### Pagamenti
+Per ogni pacchetto: nome, importo, data, pagato sì/no e quando. "Da incassare" mostra il totale e chi
+deve pagare. È un promemoria: nessuna fattura.
+
+### Invio al montaggio
+Il tasto con l'aeroplanino carica le riprese (tutte o solo le buone) su Google Drive in
+`Ciak/Cliente/Giornata/Clip`, con un file `ISTRUZIONI.txt`, e manda l'avviso con il link su Telegram.
+Contatti, note del cliente e pagamenti non finiscono mai in quella cartella.
+
+- **Tieni aperta l'app** fino alla fine. Se la rete cade, il caricamento riprende da dove era arrivato.
+- **Inoltra** condivide il messaggio con il link dove vuoi, a nome tuo.
+- **Libera spazio** toglie dal telefono solo le riprese di cui su Drive c'è una copia identica;
+  si riscaricano aprendole.
+- Dopo ogni invio, clienti, giornate e pagamenti vengono copiati in **"Ciak - Backup privato"**.
+  Contiene i pagamenti: **non condividere quella cartella**.
 
 ### Ripresa
 - Sceglie da solo il **formato migliore del sensore** che soddisfa le tue impostazioni
@@ -192,9 +244,9 @@ scuro anche nei fogli di sistema e nella schermata di avvio.
 ### Esportazione
 - **Condividi** una clip singola (AirDrop, File, Mail, WhatsApp…).
 - **Salva in Foto** una o più clip.
-- **Importa** video già esistenti da Foto o da File, direttamente dentro uno sketch.
-- **Esporta un intero progetto o sketch in .zip**, con i file rinominati in modo leggibile
-  (`Sketch_Ciak-03_BUONA.mov`), le cartelle divise per sketch e un `NOTE.txt` con durate,
+- **Importa** video già esistenti da Foto o da File, direttamente dentro una clip.
+- **Esporta un intera giornata o clip in .zip**, con i file rinominati in modo leggibile
+  (`Clip_Ciak-03_BUONA.mov`), le cartelle divise per clip e un `NOTE.txt` con durate,
   dati tecnici e le tue annotazioni.
 - **Cavo**: l'app espone i suoi file, quindi puoi prenderli da **Finder › iPhone › File › Ciak**
   senza passare da nessuna app.
@@ -207,8 +259,8 @@ scuro anche nei fogli di sistema e nella schermata di avvio.
 - La password **non viene salvata**: nel portachiavi finisce solo un hash PBKDF2-SHA256
   (210.000 iterazioni, sale casuale), con accessibilità limitata a questo dispositivo.
 
-> ⚠️ Se dimentichi la password non c'è recupero. L'unico modo di rientrare è disinstallare
-> l'app, e questo cancella i video. Esporta con regolarità ciò a cui tieni.
+> ⚠️ Se dimentichi la password, l'unico modo di rientrare è disinstallare l'app, e questo **cancella
+> i video dal telefono**. Restano quelli già inviati su Drive.
 
 ---
 
@@ -218,14 +270,15 @@ scuro anche nei fogli di sistema e nella schermata di avvio.
 Ciak/
   CiakApp.swift            avvio e instradamento blocco/sblocco
   Auth/                    password (PBKDF2 + Keychain), Face ID, schermate di blocco
-  Model/                   Project / Sketch / Clip e l'archivio su disco (JSON + file)
+  Model/                   Client, Project (giornata), Sketch (clip), Clip (ripresa) e l'archivio su disco (JSON + file)
   Camera/                  sessione AVFoundation, impostazioni, controlli manuali, UI di ripresa
-  Library/                 elenco progetti, sketch, dettaglio clip, impostazioni
+  Delivery/                Google Drive, Telegram, copia dell'archivio
+  Library/                 clienti, giornate, clip, dettaglio clip, impostazioni
   Export/                  condivisione, salvataggio in Foto, archivio .zip
   Common/                  miniature e componenti riutilizzabili
 ```
 
-I metadati stanno in `Documents/library.json`, i video in `Documents/Media/`,
+I dati stanno in `Documents/library.json` (con `library.backup.json` come copia precedente), i video in `Documents/Media/`,
 le miniature in `Documents/Thumbs/`.
 
 ---
@@ -252,7 +305,4 @@ Sono limiti di iOS, non del codice: nessuna app di terze parti può superarli.
 - **"Signing for Ciak requires a development team"** → punto 3 dell'installazione.
 - **"Failed to register bundle identifier"** → il Bundle Identifier è già usato da qualcun altro:
   cambialo (punto 4).
-- Errori su `multichannelAudioMode` o `windNoiseRemoval`: sono impostati in modo dinamico
-  proprio per evitarlo; se il tuo Xcode protesta comunque, puoi cancellare il corpo del metodo
-  `applyAudioEnhancements` in `Ciak/Camera/CameraController.swift` — perdi solo stereo e
-  antivento, il resto funziona.
+- Errori su `multichannelAudioMode` o `isWindNoiseRemoval…`: serve Xcode 16 o successivo.

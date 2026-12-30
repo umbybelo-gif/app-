@@ -75,7 +75,7 @@ struct LockView: View {
 
                 Spacer()
 
-                Text("Nessun dato lascia questo iPhone")
+                Text("I video escono solo se li invii tu")
                     .techFont(9)
                     .foregroundStyle(Ink.faint.opacity(0.7))
                     .padding(.bottom, 18)

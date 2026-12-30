@@ -8,11 +8,16 @@ enum ExportError: LocalizedError {
     case noClips
     case photoLibraryDenied
     case zipFailed(String)
+    case notOnPhone(Int)
 
     var errorDescription: String? {
         switch self {
         case .noClips: return "Non c'è nessun video da esportare."
         case .photoLibraryDenied: return "Serve il permesso di aggiungere video a Foto. Attivalo da Impostazioni › Ciak."
+        case .notOnPhone(let count):
+            return count == 1
+                ? "Il video non è più sul telefono. Aprilo e scaricalo da Drive."
+                : "\(count) video non sono sul telefono. Aprili e scaricali da Drive prima di esportare."
         case .zipFailed(let reason): return "Creazione dell'archivio non riuscita: \(reason)"
         }
     }
@@ -24,6 +29,8 @@ enum Exporter {
 
     static func saveToPhotoLibrary(_ urls: [URL]) async throws {
         guard !urls.isEmpty else { throw ExportError.noClips }
+        let missing = urls.filter { !FileManager.default.fileExists(atPath: $0.path) }
+        guard missing.isEmpty else { throw ExportError.notOnPhone(missing.count) }
 
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { throw ExportError.photoLibraryDenied }
@@ -45,6 +52,9 @@ enum Exporter {
                             includeManifest: Bool = true) throws -> URL {
         let allClips = groups.flatMap(\.clips)
         guard !allClips.isEmpty else { throw ExportError.noClips }
+        // Meglio fermarsi che consegnare un archivio incompleto senza dirlo.
+        let missing = allClips.filter { !FileManager.default.fileExists(atPath: fileURL($0).path) }
+        guard missing.isEmpty else { throw ExportError.notOnPhone(missing.count) }
 
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("Export-\(UUID().uuidString)", isDirectory: true)
@@ -52,17 +62,24 @@ enum Exporter {
         let contentRoot = root.appendingPathComponent(folderName, isDirectory: true)
         try FileManager.default.createDirectory(at: contentRoot, withIntermediateDirectories: true)
 
+        var usedNames = Set<String>()
         for group in groups where !group.clips.isEmpty {
-            let sketchDir = contentRoot.appendingPathComponent(group.sketch.title.fileSafe, isDirectory: true)
+            // Due clip con lo stesso titolo devono finire in cartelle diverse.
+            var folder = group.sketch.title.fileSafe
+            var copy = 2
+            while !usedNames.insert(folder.lowercased()).inserted {
+                folder = "\(group.sketch.title.fileSafe) (\(copy))"
+                copy += 1
+            }
+            let sketchDir = contentRoot.appendingPathComponent(folder, isDirectory: true)
             try FileManager.default.createDirectory(at: sketchDir, withIntermediateDirectories: true)
 
             for clip in group.clips {
                 let source = fileURL(clip)
-                guard FileManager.default.fileExists(atPath: source.path) else { continue }
                 let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
                 let marker = clip.isSelect ? "_BUONA" : ""
                 let name = "\(group.sketch.title.fileSafe)_Ciak-\(String(format: "%02d", clip.take))\(marker).\(ext)"
-                try? FileManager.default.copyItem(at: source, to: sketchDir.appendingPathComponent(name))
+                try FileManager.default.copyItem(at: source, to: sketchDir.appendingPathComponent(name))
             }
         }
 
@@ -113,7 +130,7 @@ enum Exporter {
 
     private static func manifestText(projectName: String,
                                      groups: [(sketch: Sketch, clips: [Clip])]) -> String {
-        var lines = ["PROGETTO: \(projectName)",
+        var lines = ["GIORNATA: \(projectName)",
                      "Esportato il \(Formatters.date.string(from: Date()))",
                      ""]
         for group in groups where !group.clips.isEmpty {

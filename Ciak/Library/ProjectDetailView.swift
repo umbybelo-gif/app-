@@ -7,8 +7,6 @@ struct ProjectDetailView: View {
 
     @State private var showNewSketch = false
     @State private var newSketchTitle = ""
-    @State private var showRename = false
-    @State private var renameText = ""
     @State private var editingNotes = false
     @State private var notesDraft = ""
     @State private var exportURL: URL?
@@ -16,6 +14,10 @@ struct ProjectDetailView: View {
     @State private var message: String?
     @State private var recordingTarget: RecordingTarget?
     @State private var pendingDelete: Sketch?
+    @State private var editingDay = false
+    @State private var addingList = false
+    @State private var listDraft = ""
+    @Environment(DeliveryManager.self) private var delivery
 
     private var project: Project? { store.project(projectID) }
     private var accent: Color { Color.project(project?.colorIndex ?? 0) }
@@ -29,24 +31,28 @@ struct ProjectDetailView: View {
                 content(project)
             } else {
                 EmptyStateView(icon: "questionmark.folder",
-                               title: "Progetto non trovato",
+                               title: "Giornata non trovata",
                                message: "Potrebbe essere stato eliminato.")
             }
         }
-        .navigationTitle(project?.name ?? "Progetto")
+        .navigationTitle(project?.name ?? "Giornata")
         .navigationBarTitleDisplayMode(.inline)
         .darkNavigationBar()
         .toolbar { toolbar }
-        .nameAlert("Nuovo sketch", placeholder: "Titolo dello sketch",
+        .nameAlert("Nuova clip", placeholder: "Titolo della clip",
                    isPresented: $showNewSketch, text: $newSketchTitle) {
             store.addSketch(to: projectID, title: newSketchTitle.trimmingCharacters(in: .whitespaces))
         }
-        .nameAlert("Rinomina progetto", placeholder: "Nome",
-                   isPresented: $showRename, text: $renameText) {
-            store.updateProject(projectID, name: renameText.trimmingCharacters(in: .whitespaces))
+        .sheet(isPresented: $editingDay) {
+            if let project { DayEditSheet(existing: project, clientID: project.clientID) }
+        }
+        .sheet(isPresented: $addingList) {
+            TextEditorSheet(title: "Una clip per riga", text: $listDraft) {
+                store.addSketches(to: projectID, titles: listDraft)
+            }
         }
         .sheet(isPresented: $editingNotes) {
-            TextEditorSheet(title: "Note del progetto", text: $notesDraft) {
+            TextEditorSheet(title: "Note della giornata", text: $notesDraft) {
                 store.updateProject(projectID, notes: notesDraft)
             }
         }
@@ -62,7 +68,7 @@ struct ProjectDetailView: View {
                             isPresented: Binding(get: { pendingDelete != nil },
                                                  set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible) {
-            Button("Elimina sketch e ciak", role: .destructive) {
+            Button("Elimina clip e riprese", role: .destructive) {
                 if let pendingDelete {
                     store.deleteSketch(RecordingTarget(projectID: projectID, sketchID: pendingDelete.id))
                 }
@@ -89,13 +95,13 @@ struct ProjectDetailView: View {
                         .card(radius: 14)
                 }
 
-                SectionHeader(title: "Sketch", trailing: "\(project.sketches.count)")
+                SectionHeader(title: "Clip", trailing: "\(project.sketches.count)")
 
                 if project.sketches.isEmpty {
                     EmptyStateView(icon: "square.stack.3d.up",
-                                   title: "Nessuno sketch",
-                                   message: "Uno sketch è una singola idea o scena. Dentro finiscono tutti i ciak che giri per quell'idea.",
-                                   actionTitle: "Crea sketch") { startNewSketch() }
+                                   title: "Nessuna clip",
+                                   message: "Una clip è un video finito. Dentro finiscono tutte le riprese che la compongono.",
+                                   actionTitle: "Crea clip") { startNewSketch() }
                 } else {
                     VStack(spacing: 10) {
                         ForEach(Array(project.sketches.enumerated()), id: \.element.id) { index, sketch in
@@ -111,12 +117,13 @@ struct ProjectDetailView: View {
                                 } label: { Label("Registra", systemImage: "record.circle") }
 
                                 Button {
-                                    store.updateSketch(RecordingTarget(projectID: projectID, sketchID: sketch.id),
-                                                       isDone: !sketch.isDone)
-                                } label: {
-                                    Label(sketch.isDone ? "Riapri" : "Segna completato",
-                                          systemImage: sketch.isDone ? "arrow.uturn.backward" : "checkmark.circle")
-                                }
+                                    delivery.send([RecordingTarget(projectID: projectID, sketchID: sketch.id)],
+                                                  scope: .all, notify: delivery.telegramReady)
+                                } label: { Label("Invia al montaggio", systemImage: "paperplane") }
+                                .disabled(sketch.clips.isEmpty)
+
+                                StatusMenu(target: RecordingTarget(projectID: projectID, sketchID: sketch.id),
+                                           status: sketch.status)
 
                                 if index > 0 {
                                     Button {
@@ -133,7 +140,7 @@ struct ProjectDetailView: View {
 
                                 Button(role: .destructive) {
                                     pendingDelete = sketch
-                                } label: { Label("Elimina sketch", systemImage: "trash") }
+                                } label: { Label("Elimina clip", systemImage: "trash") }
                             }
                         }
                     }
@@ -141,7 +148,7 @@ struct ProjectDetailView: View {
                     Button {
                         startNewSketch()
                     } label: {
-                        Label("Nuovo sketch", systemImage: "plus")
+                        Label("Nuova clip", systemImage: "plus")
                     }
                     .buttonStyle(OutlineButtonStyle())
                     .padding(.top, 2)
@@ -155,15 +162,19 @@ struct ProjectDetailView: View {
 
     private func hero(_ project: Project) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Progetto").techFont(10, weight: .bold).foregroundStyle(accent)
+            Text("\(store.client(project.clientID)?.name ?? "Senza cliente") · \(Formatters.day.string(from: project.shootDate))")
+                .techFont(10, weight: .bold).foregroundStyle(accent)
             Text(project.name)
                 .displayFont(34)
                 .foregroundStyle(Ink.text)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 6) {
-                TechChip(text: "\(project.sketches.count) sketch", tint: accent)
-                TechChip(text: "\(project.clipCount) clip")
+                TechChip(text: "\(project.sketches.count) clip", tint: accent)
+                TechChip(text: "\(project.clipCount) riprese")
+                if project.toShootCount > 0 {
+                    TechChip(text: "\(project.toShootCount) da girare", icon: "circle.dashed", tint: Ink.gold)
+                }
                 if project.totalDuration > 0 {
                     TechChip(text: Formatters.duration(project.totalDuration), icon: "clock")
                 }
@@ -177,18 +188,27 @@ struct ProjectDetailView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                Button { startNewSketch() } label: { Label("Nuovo sketch", systemImage: "plus") }
+                Button { startNewSketch() } label: { Label("Nuova clip", systemImage: "plus") }
                 Button {
-                    renameText = project?.name ?? ""
-                    showRename = true
-                } label: { Label("Rinomina", systemImage: "pencil") }
+                    listDraft = ""
+                    addingList = true
+                } label: { Label("Lista clip da girare", systemImage: "list.bullet") }
+                Button { editingDay = true } label: {
+                    Label("Modifica giornata", systemImage: "pencil")
+                }
                 Button {
                     notesDraft = project?.notes ?? ""
                     editingNotes = true
-                } label: { Label("Note del progetto", systemImage: "note.text") }
+                } label: { Label("Note della giornata", systemImage: "note.text") }
 
                 Divider()
 
+                Button { sendDay(.all) } label: {
+                    Label("Invia tutto al montaggio", systemImage: "paperplane")
+                }
+                Button { sendDay(.selects) } label: {
+                    Label("Invia solo le riprese buone", systemImage: "star")
+                }
                 Button { exportProject() } label: {
                     Label("Esporta tutto (.zip)", systemImage: "square.and.arrow.up")
                 }
@@ -220,6 +240,17 @@ struct ProjectDetailView: View {
     private func startNewSketch() {
         newSketchTitle = ""
         showNewSketch = true
+    }
+
+    private func sendDay(_ scope: DeliveryManager.Scope) {
+        let targets = (project?.sketches ?? [])
+            .filter { sketch in sketch.clips.contains { scope == .all || $0.isSelect } }
+            .map { RecordingTarget(projectID: projectID, sketchID: $0.id) }
+        if targets.isEmpty {
+            message = scope == .all ? "Non ci sono riprese da inviare." : "Nessuna ripresa è segnata come buona."
+        } else {
+            delivery.send(targets, scope: scope, notify: delivery.telegramReady)
+        }
     }
 
     private func exportProject() {
@@ -275,11 +306,6 @@ struct SketchCard: View {
 
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
-                    if sketch.isDone {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Ink.good)
-                    }
                     Text(sketch.title)
                         .displayFont(18, weight: .bold)
                         .foregroundStyle(Ink.text)
@@ -287,12 +313,10 @@ struct SketchCard: View {
                 }
 
                 HStack(spacing: 5) {
-                    TechChip(text: "\(sketch.clips.count) ciak", tint: accent)
+                    TechChip(text: sketch.status.label, icon: sketch.status.icon, tint: sketch.status.tint)
+                    TechChip(text: "\(sketch.clips.count)", icon: "film", tint: accent)
                     if sketch.selectsCount > 0 {
-                        TechChip(text: "\(sketch.selectsCount) buone", icon: "star.fill", tint: Ink.gold)
-                    }
-                    if sketch.totalDuration > 0 {
-                        TechChip(text: Formatters.duration(sketch.totalDuration))
+                        TechChip(text: "\(sketch.selectsCount)", icon: "star.fill", tint: Ink.gold)
                     }
                 }
             }

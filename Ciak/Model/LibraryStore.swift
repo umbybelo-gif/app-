@@ -3,12 +3,17 @@ import Foundation
 import Observation
 
 /// Archivio locale: metadati in JSON, file video su disco.
-/// Niente cloud, niente rete: tutto resta dentro la sandbox dell'app.
+/// La copia sul telefono è quella che comanda; Drive riceve solo ciò che si sceglie di inviare.
 @Observable
 final class LibraryStore {
 
+    private(set) var clients: [Client] = []
     private(set) var projects: [Project] = []
     var loadError: String?
+
+    /// L'indice esiste ma non si legge. Finché è vero non si scrive e non si cancella nulla:
+    /// salvare un elenco vuoto significherebbe perdere il riferimento a tutti i video.
+    private(set) var isLoadBlocked = false
 
     // MARK: Percorsi
 
@@ -18,6 +23,7 @@ final class LibraryStore {
     static var mediaDirectory: URL { documents.appendingPathComponent("Media", isDirectory: true) }
     static var thumbsDirectory: URL { documents.appendingPathComponent("Thumbs", isDirectory: true) }
     static var libraryFile: URL { documents.appendingPathComponent("library.json") }
+    static var backupFile: URL { documents.appendingPathComponent("library.backup.json") }
 
     func url(for clip: Clip) -> URL {
         Self.mediaDirectory.appendingPathComponent(clip.fileName)
@@ -43,27 +49,94 @@ final class LibraryStore {
     }
 
     private func load() {
-        guard FileManager.default.fileExists(atPath: Self.libraryFile.path) else { return }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: Self.libraryFile.path) else {
+            // Nessun indice ma una copia di sicurezza: meglio chiedere che ripartire da zero.
+            isLoadBlocked = fm.fileExists(atPath: Self.backupFile.path)
+            if isLoadBlocked { loadError = "L'indice dell'archivio non c'è più, ma esiste una copia di sicurezza." }
+            return
+        }
         do {
-            let data = try Data(contentsOf: Self.libraryFile)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            projects = try decoder.decode([Project].self, from: data)
+            apply(try LibraryFile.decode(Data(contentsOf: Self.libraryFile)))
+            isLoadBlocked = false
+            loadError = nil
         } catch {
+            isLoadBlocked = true
             loadError = "Impossibile leggere l'archivio: \(error.localizedDescription)"
         }
     }
 
+    private func apply(_ file: LibraryFile) {
+        clients = file.clients
+        projects = file.projects
+    }
+
+    var snapshot: LibraryFile { LibraryFile(clients: clients, projects: projects) }
+
     private func save() {
+        guard !isLoadBlocked else { return }
         do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            encoder.dateEncodingStrategy = .iso8601
-            let data = try encoder.encode(projects)
+            let data = try snapshot.encoded()
+            // La versione precedente diventa la copia di sicurezza.
+            if let previous = try? Data(contentsOf: Self.libraryFile) {
+                try? previous.write(to: Self.backupFile, options: [.atomic, .completeFileProtectionUnlessOpen])
+            }
             try data.write(to: Self.libraryFile, options: [.atomic, .completeFileProtectionUnlessOpen])
         } catch {
             loadError = "Impossibile salvare l'archivio: \(error.localizedDescription)"
         }
+    }
+
+    // MARK: Recupero
+
+    func retryLoad() { load() }
+
+    var hasLocalBackup: Bool { FileManager.default.fileExists(atPath: Self.backupFile.path) }
+
+    /// Riparte dalla copia di sicurezza sul telefono.
+    func restoreLocalBackup() throws {
+        let file = try LibraryFile.decode(Data(contentsOf: Self.backupFile))
+        try replaceLibrary(with: file)
+    }
+
+    /// Sostituisce l'archivio, conservando accanto quello attuale. I video non vengono toccati.
+    func replaceLibrary(with file: LibraryFile) throws {
+        try setAsideCurrentIndex()
+        isLoadBlocked = false
+        loadError = nil
+        apply(file)
+        refreshOffloaded()
+        save()
+    }
+
+    /// Ultima spiaggia: indice vuoto, e tutti i video trovati finiscono in una giornata di recupero.
+    @MainActor
+    func rebuildFromVideos() async throws {
+        try replaceLibrary(with: LibraryFile())
+        _ = await reconcile()
+    }
+
+    private func setAsideCurrentIndex() throws {
+        guard FileManager.default.fileExists(atPath: Self.libraryFile.path) else { return }
+        let name = "library-\(Formatters.fileStamp.string(from: Date()))-\(UUID().uuidString.prefix(4)).json"
+        try FileManager.default.copyItem(at: Self.libraryFile,
+                                         to: Self.documents.appendingPathComponent(name))
+    }
+
+    /// Allinea il segno "solo su Drive" a ciò che c'è davvero sul telefono.
+    private func refreshOffloaded() {
+        for p in projects.indices {
+            for s in projects[p].sketches.indices {
+                for c in projects[p].sketches[s].clips.indices {
+                    let clip = projects[p].sketches[s].clips[c]
+                    projects[p].sketches[s].clips[c].isOffloaded = clip.driveFileID != nil && !hasLocalFile(clip)
+                }
+            }
+        }
+    }
+
+    func hasLocalFile(_ clip: Clip) -> Bool {
+        FileManager.default.fileExists(atPath: url(for: clip).path)
     }
 
     // MARK: Accesso
@@ -81,13 +154,71 @@ final class LibraryStore {
         return (p, s)
     }
 
+    // MARK: Clienti
+
+    func client(_ id: UUID?) -> Client? {
+        guard let id else { return nil }
+        return clients.first { $0.id == id }
+    }
+
+    /// Giornate di un cliente, dalla più recente. Con nil, quelle senza cliente.
+    func projects(of clientID: UUID?) -> [Project] {
+        projects
+            .filter { project in
+                guard let clientID else { return client(project.clientID) == nil }
+                return project.clientID == clientID
+            }
+            .sorted { $0.shootDate > $1.shootDate }
+    }
+
+    @discardableResult
+    func addClient(_ draft: Client) -> Client {
+        var client = draft
+        client.colorIndex = clients.count % ProjectPalette.colors.count
+        clients.insert(client, at: 0)
+        save()
+        return client
+    }
+
+    func updateClient(_ id: UUID, _ change: (inout Client) -> Void) {
+        guard let i = clients.firstIndex(where: { $0.id == id }) else { return }
+        change(&clients[i])
+        save()
+    }
+
+    /// Elimina la scheda e i suoi pacchetti. Le giornate e i video restano, senza cliente.
+    func deleteClient(_ id: UUID) {
+        for i in projects.indices where projects[i].clientID == id { projects[i].clientID = nil }
+        clients.removeAll { $0.id == id }
+        save()
+    }
+
+    func savePackage(_ package: ServicePackage, for clientID: UUID) {
+        updateClient(clientID) { client in
+            if let i = client.packages.firstIndex(where: { $0.id == package.id }) {
+                client.packages[i] = package
+            } else {
+                client.packages.append(package)
+            }
+            client.packages.sort { $0.date > $1.date }
+        }
+    }
+
+    func deletePackage(_ packageID: UUID, of clientID: UUID) {
+        updateClient(clientID) { $0.packages.removeAll { $0.id == packageID } }
+    }
+
+    var totalDueCents: Int { clients.reduce(0) { $0 + $1.dueCents } }
+
     // MARK: Progetti
 
     @discardableResult
-    func addProject(name: String, notes: String = "") -> Project {
-        let project = Project(name: name.isEmpty ? "Nuovo progetto" : name,
-                              notes: notes,
-                              colorIndex: projects.count % ProjectPalette.colors.count)
+    func addProject(name: String, clientID: UUID? = nil, shootDate: Date = Date()) -> Project {
+        let project = Project(name: name.isEmpty ? "Giornata" : name,
+                              colorIndex: client(clientID)?.colorIndex
+                                  ?? projects.count % ProjectPalette.colors.count,
+                              clientID: clientID,
+                              shootDate: shootDate)
         projects.insert(project, at: 0)
         save()
         return project
@@ -100,6 +231,12 @@ final class LibraryStore {
         if let notes { projects[i].notes = notes }
         if let colorIndex { projects[i].colorIndex = colorIndex }
         if let isArchived { projects[i].isArchived = isArchived }
+        save()
+    }
+
+    func editProject(_ id: UUID, _ change: (inout Project) -> Void) {
+        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
+        change(&projects[i])
         save()
     }
 
@@ -118,19 +255,43 @@ final class LibraryStore {
     @discardableResult
     func addSketch(to projectID: UUID, title: String) -> Sketch? {
         guard let i = projects.firstIndex(where: { $0.id == projectID }) else { return nil }
-        let sketch = Sketch(title: title.isEmpty ? "Nuovo sketch" : title)
+        let sketch = Sketch(title: title.isEmpty ? "Nuova clip" : title)
         projects[i].sketches.insert(sketch, at: 0)
         save()
         return sketch
     }
 
+    /// Lista delle clip da girare: un titolo per riga, nell'ordine scritto.
+    func addSketches(to projectID: UUID, titles: String) {
+        let sketches = titles.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .map { Sketch(title: $0) }
+        guard !sketches.isEmpty else { return }
+        editProject(projectID) { $0.sketches.append(contentsOf: sketches) }
+    }
+
+    func editSketch(_ target: RecordingTarget, _ change: (inout Sketch) -> Void) {
+        guard let (p, s) = indexes(for: target) else { return }
+        change(&projects[p].sketches[s])
+        save()
+    }
+
+    func editClip(_ clipID: UUID, in target: RecordingTarget, _ change: (inout Clip) -> Void) {
+        guard let (p, s) = indexes(for: target),
+              let c = projects[p].sketches[s].clips.firstIndex(where: { $0.id == clipID })
+        else { return }
+        change(&projects[p].sketches[s].clips[c])
+        save()
+    }
+
     func updateSketch(_ target: RecordingTarget, title: String? = nil, notes: String? = nil,
-                      script: String? = nil, isDone: Bool? = nil) {
+                      script: String? = nil, status: SketchStatus? = nil) {
         guard let (p, s) = indexes(for: target) else { return }
         if let title { projects[p].sketches[s].title = title }
         if let notes { projects[p].sketches[s].notes = notes }
         if let script { projects[p].sketches[s].script = script }
-        if let isDone { projects[p].sketches[s].isDone = isDone }
+        if let status { projects[p].sketches[s].status = status }
         save()
     }
 
@@ -153,7 +314,6 @@ final class LibraryStore {
     @MainActor
     func addClip(fileURL: URL, to target: RecordingTarget,
                  metadata: CaptureMetadata, isImported: Bool = false) async {
-        guard let (p, s) = indexes(for: target) else { return }
 
         let asset = AVURLAsset(url: fileURL)
         var duration: Double = 0
@@ -172,6 +332,9 @@ final class LibraryStore {
         let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
         let bytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
 
+        // Da cercare qui e non prima: durante la lettura del file l'elenco può essere cambiato.
+        guard let (p, s) = indexes(for: target) else { return }
+
         let clip = Clip(fileName: fileURL.lastPathComponent,
                         duration: duration,
                         width: Int(abs(size.width)),
@@ -186,6 +349,7 @@ final class LibraryStore {
                         isImported: isImported)
 
         projects[p].sketches[s].clips.append(clip)
+        if projects[p].sketches[s].status == .toShoot { projects[p].sketches[s].status = .shot }
         save()
     }
 
@@ -255,8 +419,15 @@ final class LibraryStore {
 
     var usedBytes: Int64 {
         projects.reduce(0) { acc, p in
-            acc + p.sketches.reduce(0) { $0 + $1.clips.reduce(0) { $0 + $1.fileSize } }
+            acc + p.sketches.reduce(0) { $0 + $1.clips.reduce(0) { $0 + ($1.isOffloaded ? 0 : $1.fileSize) } }
         }
+    }
+
+    /// Toglie dal telefono un video già verificato su Drive. La scheda e la miniatura restano.
+    func offload(_ clipID: UUID, in target: RecordingTarget) throws {
+        guard let clip = sketch(target)?.clips.first(where: { $0.id == clipID }) else { return }
+        if hasLocalFile(clip) { try FileManager.default.removeItem(at: url(for: clip)) }
+        editClip(clipID, in: target) { $0.isOffloaded = true }
     }
 
     /// Spazio libero utile sul dispositivo.
@@ -265,33 +436,42 @@ final class LibraryStore {
         return values?.volumeAvailableCapacityForImportantUsage ?? 0
     }
 
-    /// Elimina dai metadati le clip il cui file non esiste più, e cancella i file orfani.
-    @discardableResult
-    func reconcile() -> (removedEntries: Int, removedFiles: Int) {
-        var removedEntries = 0
+    /// Rimette d'accordo elenco e file, senza mai cancellare video:
+    /// quelli senza scheda vengono raccolti in una giornata "Riprese recuperate".
+    @MainActor
+    func reconcile() async -> (removedEntries: Int, recovered: Int) {
+        guard !isLoadBlocked,
+              let files = try? FileManager.default.contentsOfDirectory(at: Self.mediaDirectory,
+                                                                       includingPropertiesForKeys: nil)
+        else { return (0, 0) }
+
+        refreshOffloaded()
+        let present = Set(files.map(\.lastPathComponent))
         var known = Set<String>()
+        var removed = 0
 
         for p in projects.indices {
             for s in projects[p].sketches.indices {
                 let before = projects[p].sketches[s].clips.count
-                projects[p].sketches[s].clips.removeAll { clip in
-                    !FileManager.default.fileExists(atPath: url(for: clip).path)
-                }
-                removedEntries += before - projects[p].sketches[s].clips.count
+                projects[p].sketches[s].clips.removeAll { !present.contains($0.fileName) && $0.driveFileID == nil }
+                removed += before - projects[p].sketches[s].clips.count
                 for clip in projects[p].sketches[s].clips { known.insert(clip.fileName) }
             }
         }
+        save()
 
-        var removedFiles = 0
-        let contents = (try? FileManager.default.contentsOfDirectory(at: Self.mediaDirectory,
-                                                                    includingPropertiesForKeys: nil)) ?? []
-        for file in contents where !known.contains(file.lastPathComponent) {
-            try? FileManager.default.removeItem(at: file)
-            removedFiles += 1
+        let orphans = files
+            .filter { !known.contains($0.lastPathComponent) }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        guard !orphans.isEmpty else { return (removed, 0) }
+
+        let day = addProject(name: "Riprese recuperate")
+        guard let sketch = addSketch(to: day.id, title: "Da riordinare") else { return (removed, 0) }
+        let target = RecordingTarget(projectID: day.id, sketchID: sketch.id)
+        for file in orphans {
+            await addClip(fileURL: file, to: target, metadata: CaptureMetadata.read(from: file))
         }
-
-        if removedEntries > 0 { save() }
-        return (removedEntries, removedFiles)
+        return (removed, orphans.count)
     }
 }
 

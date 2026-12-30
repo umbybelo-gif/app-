@@ -2,15 +2,26 @@ import SwiftUI
 
 @main
 struct CiakApp: App {
-    @State private var store = LibraryStore()
-    @State private var auth = AuthManager()
+    @State private var store: LibraryStore
+    @State private var auth: AuthManager
+    @State private var delivery: DeliveryManager
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // L'ordine conta: AuthManager cancella i segreti rimasti da un'installazione precedente
+        // prima che DeliveryManager li legga.
+        let store = LibraryStore()
+        _store = State(initialValue: store)
+        _auth = State(initialValue: AuthManager())
+        _delivery = State(initialValue: DeliveryManager(store: store))
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(store)
                 .environment(auth)
+                .environment(delivery)
                 // L'app vive al buio: è pensata per il set e per la sala montaggio.
                 .preferredColorScheme(.dark)
                 .tint(Ink.accent)
@@ -22,6 +33,7 @@ struct CiakApp: App {
 }
 
 struct RootView: View {
+    @Environment(LibraryStore.self) private var store
     @Environment(AuthManager.self) private var auth
 
     var body: some View {
@@ -34,7 +46,11 @@ struct RootView: View {
             case .locked:
                 LockView().transition(.opacity)
             case .unlocked:
-                ProjectsView().transition(.opacity)
+                if store.isLoadBlocked {
+                    RecoveryView().transition(.opacity)
+                } else {
+                    ClientsView().transition(.opacity)
+                }
             }
 
             if auth.isObscured { PrivacyShield() }

@@ -62,7 +62,7 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
         mutate(&settings)
         settings.save()
         refreshFrameRates()
-        if reapply { applyFormat() }
+        if reapply { applyFormat() } else { reapplyAudio() }
     }
 
     /// Chiamata al termine di ogni registrazione, sul main thread.
@@ -79,6 +79,7 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
     @ObservationIgnored private var isConfigured = false
     @ObservationIgnored private var configurationFailed = false
     @ObservationIgnored private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    @ObservationIgnored private var stabilizationObserver: NSKeyValueObservation?
     @ObservationIgnored private var rotationObservers: [NSKeyValueObservation] = []
     @ObservationIgnored private var captureRotationAngle: CGFloat = 90
     @ObservationIgnored private var durationTimer: Timer?
@@ -220,28 +221,28 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
         else { return }
         session.addInput(input)
         audioInput = input
-        applyAudioEnhancements(input, device: audioDevice)
+        applyAudioEnhancements(input)
     }
 
-    /// Audio stereo e riduzione del rumore del vento: disponibili solo su alcune versioni di iOS.
-    /// Vengono impostati in modo dinamico così l'app resta compilabile e sicura ovunque.
-    private func applyAudioEnhancements(_ input: AVCaptureDeviceInput, device: AVCaptureDevice) {
-        let stereoValue = NSNumber(value: 2) // AVCaptureMultichannelAudioMode.stereo
-        let setterSelector = NSSelectorFromString("setMultichannelAudioMode:")
-        let supportedGetter = NSSelectorFromString("supportedMultichannelAudioModes")
-        if settings.stereoAudio,
-           input.responds(to: setterSelector),
-           device.activeFormat.responds(to: supportedGetter),
-           let modes = device.activeFormat.value(forKey: "supportedMultichannelAudioModes") as? [NSNumber],
-           modes.contains(stereoValue) {
-            input.setValue(stereoValue, forKey: "multichannelAudioMode")
+    /// Audio stereo e riduzione del rumore del vento, dove iOS e il microfono li permettono.
+    private func applyAudioEnhancements(_ input: AVCaptureDeviceInput) {
+        guard #available(iOS 18.0, *) else { return }
+        if settings.stereoAudio, input.isMultichannelAudioModeSupported(.stereo) {
+            input.multichannelAudioMode = .stereo
+        } else {
+            input.multichannelAudioMode = .none
         }
+        if input.isWindNoiseRemovalSupported {
+            input.isWindNoiseRemovalEnabled = settings.windNoiseRemoval
+        }
+    }
 
-        let windSupported = NSSelectorFromString("isWindNoiseRemovalSupported")
-        let windSetter = NSSelectorFromString("setWindNoiseRemovalEnabled:")
-        if input.responds(to: windSupported), input.responds(to: windSetter),
-           (input.value(forKey: "isWindNoiseRemovalSupported") as? Bool) == true {
-            input.setValue(settings.windNoiseRemoval, forKey: "windNoiseRemovalEnabled")
+    private func reapplyAudio() {
+        sessionQueue.async { [self] in
+            guard let audioInput, !movieOutput.isRecording else { return }
+            session.beginConfiguration()
+            applyAudioEnhancements(audioInput)
+            session.commitConfiguration()
         }
     }
 
@@ -404,15 +405,27 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
 
         if preference == .off {
             connection.preferredVideoStabilizationMode = .off
+            observeStabilization(connection)
             return "Off"
         }
 
         for mode in preference.candidates where format.isVideoStabilizationModeSupported(mode) {
             connection.preferredVideoStabilizationMode = mode
-            return mode.label
+            observeStabilization(connection)
+            return connection.activeVideoStabilizationMode.label
         }
         connection.preferredVideoStabilizationMode = .auto
-        return "Auto"
+        observeStabilization(connection)
+        return connection.activeVideoStabilizationMode.label
+    }
+
+    /// Quella richiesta è solo una preferenza: si mostra la modalità che il sistema sta usando davvero.
+    private func observeStabilization(_ connection: AVCaptureConnection) {
+        stabilizationObserver = connection.observe(\.activeVideoStabilizationMode,
+                                                   options: [.initial, .new]) { [weak self] connection, _ in
+            let label = connection.activeVideoStabilizationMode.label
+            DispatchQueue.main.async { self?.appliedStabilization = label }
+        }
     }
 
     private func applyCodec(_ preference: CodecPreference) -> String {

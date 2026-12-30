@@ -16,6 +16,8 @@ struct ClipDetailView: View {
     @State private var message: String?
     @State private var showMove = false
     @State private var confirmDelete = false
+    @State private var downloading = false
+    @Environment(DeliveryManager.self) private var delivery
 
     private var clip: Clip? { store.sketch(target)?.clips.first { $0.id == clipID } }
     private var accent: Color { Color.project(store.project(target.projectID)?.colorIndex ?? 0) }
@@ -57,13 +59,14 @@ struct ClipDetailView: View {
             }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("Il file viene cancellato dal dispositivo.")
+            Text("Il file viene cancellato dal dispositivo. Una copia già inviata resta su Drive.")
         }
     }
 
     private func content(_ clip: Clip) -> some View {
         ScrollView {
             VStack(spacing: 16) {
+                if clip.isOffloaded { downloadCard(clip) } else {
                 VideoPlayer(player: player)
                     .aspectRatio(CGFloat(max(clip.width, 1)) / CGFloat(max(clip.height, 1)),
                                  contentMode: .fit)
@@ -72,6 +75,7 @@ struct ClipDetailView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .strokeBorder(Ink.stroke, lineWidth: 1))
+                }
 
                 selectToggle(clip)
 
@@ -95,6 +99,35 @@ struct ClipDetailView: View {
             .padding(.bottom, 40)
         }
         .scrollIndicators(.hidden)
+    }
+
+    private func downloadCard(_ clip: Clip) -> some View {
+        VStack(spacing: 14) {
+            ClipThumbnail(clip: clip, url: store.url(for: clip), cornerRadius: 12)
+                .aspectRatio(clip.aspectRatio, contentMode: .fit)
+                .frame(maxHeight: 280)
+                .opacity(0.6)
+            Text("Questo video è solo su Google Drive")
+                .font(.system(size: 13)).foregroundStyle(Ink.dim)
+            Button(downloading ? "Scarico…" : "Riscarica (\(clip.sizeLabel))") { download(clip) }
+                .buttonStyle(AccentButtonStyle())
+                .disabled(downloading)
+        }
+        .padding(14)
+        .card(radius: 16)
+    }
+
+    private func download(_ clip: Clip) {
+        downloading = true
+        Task {
+            do {
+                try await delivery.download(clip, in: target)
+                preparePlayer()
+            } catch {
+                message = error.localizedDescription
+            }
+            downloading = false
+        }
     }
 
     private func selectToggle(_ clip: Clip) -> some View {
@@ -123,7 +156,7 @@ struct ClipDetailView: View {
     private var actionRow: some View {
         HStack(spacing: 10) {
             actionTile(icon: "square.and.arrow.up", label: "Condividi") {
-                if let clip { shareURL = store.url(for: clip) }
+                share()
             }
             actionTile(icon: "photo.badge.arrow.down", label: "In Foto") { saveToPhotos() }
             actionTile(icon: "note.text", label: "Nota") {
@@ -198,7 +231,7 @@ struct ClipDetailView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Button {
-                    if let clip { shareURL = store.url(for: clip) }
+                    share()
                 } label: { Label("Condividi il file", systemImage: "square.and.arrow.up") }
 
                 Button { saveToPhotos() } label: {
@@ -216,8 +249,14 @@ struct ClipDetailView: View {
         }
     }
 
-    private func preparePlayer() {
+    private func share() {
         guard let clip else { return }
+        if store.hasLocalFile(clip) { shareURL = store.url(for: clip) }
+        else { message = ExportError.notOnPhone(1).localizedDescription }
+    }
+
+    private func preparePlayer() {
+        guard let clip, !clip.isOffloaded else { return }
         let url = store.url(for: clip)
         guard FileManager.default.fileExists(atPath: url.path) else {
             message = "Il file di questo ciak non è più sul dispositivo."

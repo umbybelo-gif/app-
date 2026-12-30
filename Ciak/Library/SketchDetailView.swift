@@ -18,6 +18,9 @@ struct SketchDetailView: View {
     @State private var showMovePicker = false
     @State private var showPhotoImport = false
     @State private var showFileImport = false
+    @State private var confirmFreeSpace = false
+    @State private var busy: String?
+    @Environment(DeliveryManager.self) private var delivery
 
     private var sketch: Sketch? { store.sketch(target) }
     private var project: Project? { store.project(target.projectID) }
@@ -33,22 +36,22 @@ struct SketchDetailView: View {
             if let sketch {
                 content(sketch)
             } else {
-                EmptyStateView(icon: "questionmark.folder", title: "Sketch non trovato",
-                               message: "Potrebbe essere stato eliminato.")
+                EmptyStateView(icon: "questionmark.folder", title: "Clip non trovata",
+                               message: "Potrebbe essere stata eliminata.")
             }
         }
-        .navigationTitle(sketch?.title ?? "Sketch")
+        .navigationTitle(sketch?.title ?? "Clip")
         .navigationBarTitleDisplayMode(.inline)
         .darkNavigationBar()
         .toolbar { toolbar }
         .safeAreaInset(edge: .bottom) { bottomBar }
         .fullScreenCover(isPresented: $showCamera) { CameraScreen(target: target) }
-        .nameAlert("Rinomina sketch", placeholder: "Titolo",
+        .nameAlert("Rinomina clip", placeholder: "Titolo",
                    isPresented: $showRename, text: $renameText) {
             store.updateSketch(target, title: renameText.trimmingCharacters(in: .whitespaces))
         }
         .sheet(isPresented: $editingScript) {
-            TextEditorSheet(title: "Copione", text: $scriptDraft) {
+            TextEditorSheet(title: "Copione e istruzioni", text: $scriptDraft) {
                 store.updateSketch(target, script: scriptDraft)
             }
         }
@@ -63,7 +66,14 @@ struct SketchDetailView: View {
             ShareSheet(items: [payload.url])
         }
         .messageAlert("Ciak", message: $message)
-        .overlay { if exporting { ProgressOverlay(text: "Preparo i file") } }
+        .overlay { if let text = busy ?? (exporting ? "Preparo i file" : nil) { ProgressOverlay(text: text) } }
+        .confirmationDialog("Liberare spazio sul telefono?", isPresented: $confirmFreeSpace,
+                            titleVisibility: .visible) {
+            Button("Togli dal telefono i video verificati", role: .destructive) { freeSpace() }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Controllo che su Drive ci sia una copia identica di ogni ripresa, poi la tolgo dal telefono. Potrai riscaricarla quando vuoi.")
+        }
         .videoImporter(target: target, showPhotos: $showPhotoImport, showFiles: $showFileImport)
     }
 
@@ -73,6 +83,8 @@ struct SketchDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 hero(sketch)
+
+                if let link = sketch.driveLink { deliveryCard(sketch, link: link) }
 
                 if !sketch.script.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -89,7 +101,7 @@ struct SketchDetailView: View {
                 if sketch.clips.isEmpty {
                     VStack(spacing: 10) {
                         EmptyStateView(icon: "video.badge.plus",
-                                       title: "Nessun ciak",
+                                       title: "Nessuna ripresa",
                                        message: "Premi il pulsante rosso per girare la prima ripresa, oppure aggiungi un video che hai già.")
                         Button("Importa un video") { showPhotoImport = true }
                             .buttonStyle(OutlineButtonStyle())
@@ -97,7 +109,7 @@ struct SketchDetailView: View {
                     }
                     .padding(.top, 20)
                 } else {
-                    SectionHeader(title: "Ciak", trailing: "\(sketch.clips.count)")
+                    SectionHeader(title: "Riprese", trailing: "\(sketch.clips.count)")
 
                     LazyVGrid(columns: columns, spacing: 10) {
                         ForEach(sketch.clips) { clip in
@@ -116,8 +128,10 @@ struct SketchDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(project?.name ?? "").techFont(10, weight: .bold).foregroundStyle(accent)
-                if sketch.isDone {
-                    TechChip(text: "completato", icon: "checkmark", tint: Ink.good)
+                Menu {
+                    StatusOptions(target: target, status: sketch.status)
+                } label: {
+                    TechChip(text: sketch.status.label, icon: sketch.status.icon, tint: sketch.status.tint)
                 }
             }
             Text(sketch.title)
@@ -126,7 +140,7 @@ struct SketchDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 6) {
-                TechChip(text: "\(sketch.clips.count) ciak", tint: accent)
+                TechChip(text: "\(sketch.clips.count) riprese", tint: accent)
                 if sketch.selectsCount > 0 {
                     TechChip(text: "\(sketch.selectsCount) buone", icon: "star.fill", tint: Ink.gold)
                 }
@@ -137,6 +151,42 @@ struct SketchDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 4)
+    }
+
+    private func deliveryCard(_ sketch: Sketch, link: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(sketch.sentAt.map { "Su Drive dal \(Formatters.date.string(from: $0))" } ?? "Su Drive")
+                .techFont(9, weight: .bold).foregroundStyle(Ink.faint)
+            HStack(spacing: 10) {
+                if let url = URL(string: link) {
+                    Link(destination: url) { deliveryTile("folder", "Apri") }
+                }
+                if let project {
+                    // Condiviso da te e non da un bot: lo vedono anche gli altri bot di Telegram.
+                    ShareLink(item: DeliveryText.plain(client: store.client(project.clientID),
+                                                       project: project, sketch: sketch)) {
+                        deliveryTile("square.and.arrow.up", "Inoltra")
+                    }
+                }
+                if delivery.telegramReady {
+                    Button { notifyAgain() } label: { deliveryTile("paperplane", "Telegram") }
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(14)
+        .card(radius: 14)
+    }
+
+    private func deliveryTile(_ icon: String, _ label: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+            Text(label).techFont(8.5)
+        }
+        .foregroundStyle(Ink.text)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 11)
+        .card(radius: 12, fill: Ink.surfaceHigh)
     }
 
     private func clipCell(_ clip: Clip) -> some View {
@@ -161,7 +211,10 @@ struct SketchDetailView: View {
                         Label(clip.isSelect ? "Togli da buone" : "Segna come buona",
                               systemImage: clip.isSelect ? "star.slash" : "star")
                     }
-                    Button { exportURL = store.url(for: clip) } label: {
+                    Button {
+                        if store.hasLocalFile(clip) { exportURL = store.url(for: clip) }
+                        else { message = ExportError.notOnPhone(1).localizedDescription }
+                    } label: {
                         Label("Condividi", systemImage: "square.and.arrow.up")
                     }
                     Button { saveToPhotos([clip]) } label: {
@@ -255,6 +308,18 @@ struct SketchDetailView: View {
                     .buttonStyle(AccentButtonStyle())
 
                     Menu {
+                        Button { sendToEditing(.all) } label: { Label("Invia tutte le riprese", systemImage: "paperplane") }
+                        Button { sendToEditing(.selects) } label: { Label("Invia solo le buone", systemImage: "star") }
+                    } label: {
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(Ink.text)
+                            .frame(width: 50, height: 50)
+                            .card(radius: 14, fill: Ink.surfaceHigh)
+                    }
+                    .disabled(sketch?.clips.isEmpty ?? true)
+
+                    Menu {
                         Button { showPhotoImport = true } label: { Label("Importa da Foto", systemImage: "photo.on.rectangle") }
                         Button { showFileImport = true } label: { Label("Importa da File", systemImage: "folder.badge.plus") }
                     } label: {
@@ -293,14 +358,19 @@ struct SketchDetailView: View {
                 Button {
                     scriptDraft = sketch?.script ?? ""
                     editingScript = true
-                } label: { Label("Copione", systemImage: "text.alignleft") }
+                } label: { Label("Copione e istruzioni", systemImage: "text.alignleft") }
 
-                if let sketch {
-                    Button {
-                        store.updateSketch(target, isDone: !sketch.isDone)
-                    } label: {
-                        Label(sketch.isDone ? "Riapri sketch" : "Segna completato",
-                              systemImage: sketch.isDone ? "arrow.uturn.backward" : "checkmark.circle")
+                Divider()
+
+                Button { sendToEditing(.all) } label: {
+                    Label("Invia tutto al montaggio", systemImage: "paperplane")
+                }
+                Button { sendToEditing(.selects) } label: {
+                    Label("Invia solo le buone", systemImage: "star")
+                }
+                if sketch?.clips.contains(where: { $0.driveFileID != nil && !$0.isOffloaded }) == true {
+                    Button { confirmFreeSpace = true } label: {
+                        Label("Libera spazio sul telefono", systemImage: "iphone.and.arrow.forward")
                     }
                 }
 
@@ -320,6 +390,43 @@ struct SketchDetailView: View {
     }
 
     // MARK: Azioni
+
+    private func sendToEditing(_ scope: DeliveryManager.Scope) {
+        let clips = sketch?.clips ?? []
+        guard clips.contains(where: { scope == .all || $0.isSelect }) else {
+            message = scope == .all ? "Non ci sono riprese da inviare."
+                                    : "Nessuna ripresa è segnata come buona: tocca la stella per marcarla."
+            return
+        }
+        delivery.send([target], scope: scope, notify: delivery.telegramReady)
+    }
+
+    private func notifyAgain() {
+        busy = "Avviso su Telegram"
+        Task {
+            do {
+                try await delivery.notify(target)
+                message = "Avviso inviato."
+            } catch {
+                message = error.localizedDescription
+            }
+            busy = nil
+        }
+    }
+
+    private func freeSpace() {
+        busy = "Verifico le copie"
+        Task {
+            do {
+                let freed = try await delivery.freeSpace(target)
+                message = freed > 0 ? "Liberati \(Formatters.bytes(freed))."
+                                    : "Nessuna ripresa ha ancora una copia identica su Drive: non ho tolto nulla."
+            } catch {
+                message = error.localizedDescription
+            }
+            busy = nil
+        }
+    }
 
     private var selectedClips: [Clip] {
         (sketch?.clips ?? []).filter { selection.contains($0.id) }
@@ -358,7 +465,7 @@ struct SketchDetailView: View {
             return
         }
         exporting = true
-        let name = "\(project?.name ?? "Progetto") - \(sketch.title)"
+        let name = "\(project?.name ?? "Giornata") - \(sketch.title)"
         let groups = [(sketch: sketch, clips: clips)]
         Task {
             do {
@@ -398,6 +505,13 @@ struct ClipCard: View {
                         .padding(.vertical, 3)
                         .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
 
+                    if clip.isOffloaded || clip.driveFileID != nil {
+                        Image(systemName: clip.isOffloaded ? "icloud.and.arrow.down" : "checkmark.icloud")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(5)
+                            .background(.black.opacity(0.55), in: Circle())
+                    }
                     if clip.isImported {
                         Image(systemName: "square.and.arrow.down")
                             .font(.system(size: 10, weight: .bold))

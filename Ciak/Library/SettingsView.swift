@@ -12,10 +12,23 @@ struct SettingsView: View {
     @State private var confirmPassword = ""
     @State private var message: String?
     @State private var cleanupResult: String?
+    @State private var checking = false
+    @Environment(DeliveryManager.self) private var delivery
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink {
+                        ConnectionsView()
+                    } label: {
+                        Label {
+                            Text("Invio al montaggio")
+                        } icon: { Image(systemName: "paperplane") }
+                        .badge(delivery.google.isConnected ? "Collegato" : "Da collegare")
+                    }
+                }
+
                 Section("Sicurezza") {
                     if auth.biometricsAvailable {
                         Toggle(isOn: Binding(get: { auth.biometricsEnabled },
@@ -45,26 +58,32 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    LabeledContent("Progetti", value: "\(store.projects.count)")
-                    LabeledContent("Clip", value: "\(store.totalClips)")
+                    LabeledContent("Clienti", value: "\(store.clients.count)")
+                    LabeledContent("Giornate", value: "\(store.projects.count)")
+                    LabeledContent("Riprese", value: "\(store.totalClips)")
                     LabeledContent("Spazio usato", value: Formatters.bytes(store.usedBytes))
                     LabeledContent("Spazio libero", value: Formatters.bytes(LibraryStore.availableBytes))
                 } header: {
                     Text("Archivio")
                 } footer: {
-                    Text("I video restano solo su questo iPhone, dentro l'app. Puoi prelevarli anche via cavo da Finder › File condivisi.")
+                    Text("I video restano dentro l'app finché non li invii tu. Puoi prelevarli anche via cavo da Finder › File.")
                 }
 
                 Section {
-                    Button("Verifica e ripulisci l'archivio") {
-                        let result = store.reconcile()
-                        cleanupResult = "Voci rimosse: \(result.removedEntries) · File orfani eliminati: \(result.removedFiles)"
+                    Button("Verifica l'archivio") {
+                        checking = true
+                        Task {
+                            let result = await store.reconcile()
+                            cleanupResult = "Schede senza video rimosse: \(result.removedEntries) · Video recuperati: \(result.recovered)"
+                            checking = false
+                        }
                     }
+                    .disabled(checking || delivery.isWorking)
                     if let cleanupResult {
                         Text(cleanupResult).font(.footnote).foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Rimuove i riferimenti a video non più presenti e cancella i file rimasti senza scheda.")
+                    Text("Toglie le schede di video che non esistono più e raccoglie in una giornata i video rimasti senza scheda. Non cancella nessun video.")
                 }
             }
             .darkForm()

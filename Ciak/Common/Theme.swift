@@ -41,6 +41,17 @@ extension Color {
     static func project(_ index: Int) -> Color { Color(hex: ProjectPalette.hex(index)) }
 }
 
+extension SketchStatus {
+    var tint: Color {
+        switch self {
+        case .toShoot: return Ink.gold
+        case .shot: return Ink.text
+        case .sent, .editing: return Color(hex: "5AA9FF")
+        case .delivered, .published: return Ink.good
+        }
+    }
+}
+
 // MARK: - Tipografia
 
 extension View {
@@ -103,8 +114,9 @@ struct TechChip: View {
             if let icon {
                 Image(systemName: icon).font(.system(size: 9, weight: .bold))
             }
-            Text(text).techFont(9.5, weight: .bold)
+            Text(text).techFont(9.5, weight: .bold).lineLimit(1)
         }
+        .fixedSize()
         .foregroundStyle(filled ? Ink.bg : tint)
         .padding(.horizontal, 7)
         .padding(.vertical, 4)

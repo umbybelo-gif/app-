@@ -23,10 +23,16 @@ struct Clip: Identifiable, Codable, Hashable {
     var note: String = ""
     /// Vero per i video aggiunti da Foto o da File invece che girati nell'app.
     var isImported: Bool = false
+    /// Copia su Google Drive, con l'impronta del file per verificarla.
+    var driveFileID: String? = nil
+    var driveMD5: String? = nil
+    /// Vero quando il video è stato tolto dal telefono e resta solo su Drive.
+    var isOffloaded: Bool = false
 
     enum CodingKeys: String, CodingKey {
         case id, fileName, createdAt, duration, width, height, fps
         case codec, colorMode, stabilization, lens, fileSize, take, isSelect, note, isImported
+        case driveFileID, driveMD5, isOffloaded
     }
 
     var resolutionLabel: String {
@@ -88,28 +94,98 @@ extension Clip {
         isSelect = try c.decodeIfPresent(Bool.self, forKey: .isSelect) ?? false
         note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
         isImported = try c.decodeIfPresent(Bool.self, forKey: .isImported) ?? false
+        driveFileID = try c.decodeIfPresent(String.self, forKey: .driveFileID)
+        driveMD5 = try c.decodeIfPresent(String.self, forKey: .driveMD5)
+        isOffloaded = try c.decodeIfPresent(Bool.self, forKey: .isOffloaded) ?? false
+    }
+}
+
+// MARK: - Stato di lavorazione
+
+enum SketchStatus: String, Codable, CaseIterable, Identifiable {
+    case toShoot, shot, sent, editing, delivered, published
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .toShoot: return "Da girare"
+        case .shot: return "Girata"
+        case .sent: return "Inviata"
+        case .editing: return "In montaggio"
+        case .delivered: return "Consegnata"
+        case .published: return "Pubblicata"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .toShoot: return "circle.dashed"
+        case .shot: return "video.fill"
+        case .sent: return "paperplane.fill"
+        case .editing: return "scissors"
+        case .delivered: return "checkmark"
+        case .published: return "globe"
+        }
     }
 }
 
 // MARK: - Sketch
 
-/// Uno sketch: la singola idea / scena dentro un progetto.
+/// Nell'interfaccia è la "clip": il video finito che nascerà da più riprese.
 struct Sketch: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var title: String
     var notes: String = ""
     var script: String = ""
     var createdAt: Date = Date()
-    var isDone: Bool = false
+    var status: SketchStatus = .toShoot
     var clips: [Clip] = []
+    var driveFolderID: String? = nil
+    var driveNotesID: String? = nil
+    var driveLink: String? = nil
+    var sentAt: Date? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, notes, script, createdAt, status, clips
+        case driveFolderID, driveNotesID, driveLink, sentAt
+    }
 
     var totalDuration: Double { clips.reduce(0) { $0 + $1.duration } }
     var selectsCount: Int { clips.filter(\.isSelect).count }
     var nextTake: Int { (clips.map(\.take).max() ?? 0) + 1 }
 }
 
+extension Sketch {
+    private enum LegacyKeys: String, CodingKey { case isDone }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        script = try c.decodeIfPresent(String.self, forKey: .script) ?? ""
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        let takes = try c.decodeIfPresent([Clip].self, forKey: .clips) ?? []
+        clips = takes
+        driveFolderID = try c.decodeIfPresent(String.self, forKey: .driveFolderID)
+        driveNotesID = try c.decodeIfPresent(String.self, forKey: .driveNotesID)
+        driveLink = try c.decodeIfPresent(String.self, forKey: .driveLink)
+        sentAt = try c.decodeIfPresent(Date.self, forKey: .sentAt)
+
+        if let saved = try c.decodeIfPresent(SketchStatus.self, forKey: .status) {
+            status = saved
+        } else {
+            // Archivi precedenti: esisteva solo "completato sì/no".
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            let wasDone = try legacy.decodeIfPresent(Bool.self, forKey: .isDone) ?? false
+            status = wasDone ? .delivered : (takes.isEmpty ? .toShoot : .shot)
+        }
+    }
+}
+
 // MARK: - Project
 
+/// Nell'interfaccia è la "giornata" di riprese di un cliente.
 struct Project: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var name: String
@@ -118,9 +194,94 @@ struct Project: Identifiable, Codable, Hashable {
     var colorIndex: Int = 0
     var isArchived: Bool = false
     var sketches: [Sketch] = []
+    var clientID: UUID? = nil
+    var shootDate: Date = Date()
+    var driveFolderID: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, notes, createdAt, colorIndex, isArchived, sketches
+        case clientID, shootDate, driveFolderID
+    }
 
     var clipCount: Int { sketches.reduce(0) { $0 + $1.clips.count } }
     var totalDuration: Double { sketches.reduce(0) { $0 + $1.totalDuration } }
+    var toShootCount: Int { sketches.filter { $0.status == .toShoot }.count }
+}
+
+extension Project {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        let created = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        createdAt = created
+        colorIndex = try c.decodeIfPresent(Int.self, forKey: .colorIndex) ?? 0
+        isArchived = try c.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+        sketches = try c.decodeIfPresent([Sketch].self, forKey: .sketches) ?? []
+        clientID = try c.decodeIfPresent(UUID.self, forKey: .clientID)
+        shootDate = try c.decodeIfPresent(Date.self, forKey: .shootDate) ?? created
+        driveFolderID = try c.decodeIfPresent(String.self, forKey: .driveFolderID)
+    }
+}
+
+// MARK: - Cliente e pacchetti
+
+/// Un pacchetto venduto al cliente. Solo un promemoria: niente fatture.
+struct ServicePackage: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var title: String
+    /// In centesimi: con i decimali i totali accumulerebbero errori.
+    var amountCents: Int = 0
+    var date: Date = Date()
+    /// Nil finché il cliente non ha pagato.
+    var paidAt: Date? = nil
+
+    var isPaid: Bool { paidAt != nil }
+}
+
+struct Client: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String
+    var contact: String = ""
+    var notes: String = ""
+    var createdAt: Date = Date()
+    var colorIndex: Int = 0
+    var isArchived: Bool = false
+    var packages: [ServicePackage] = []
+    var driveFolderID: String? = nil
+
+    var dueCents: Int { packages.filter { !$0.isPaid }.reduce(0) { $0 + $1.amountCents } }
+    var hasUnpaid: Bool { packages.contains { !$0.isPaid } }
+}
+
+// MARK: - File dell'archivio
+
+struct LibraryFile: Codable {
+    var version: Int = 2
+    var clients: [Client] = []
+    var projects: [Project] = []
+
+    static func decode(_ data: Data) throws -> LibraryFile {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            return try decoder.decode(LibraryFile.self, from: data)
+        } catch {
+            // Prima versione dell'app: il file era il solo elenco dei progetti.
+            if let projects = try? decoder.decode([Project].self, from: data) {
+                return LibraryFile(projects: projects)
+            }
+            throw error
+        }
+    }
+
+    func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(self)
+    }
 }
 
 // MARK: - Riferimento alla destinazione di registrazione
@@ -153,6 +314,44 @@ enum Formatters {
         f.allowedUnits = [.useGB, .useMB, .useKB]
         f.countStyle = .file
         return f.string(fromByteCount: count)
+    }
+
+    static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "d MMM yyyy"
+        return f
+    }()
+
+    static let folderDay: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static func euro(_ cents: Int) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.numberStyle = .currency
+        f.currencyCode = "EUR"
+        if cents % 100 == 0 { f.maximumFractionDigits = 0 }
+        return f.string(from: NSNumber(value: Double(cents) / 100)) ?? "€ \(cents / 100)"
+    }
+
+    /// Legge "1.250,50", "1250.50", "1.250" o "300 €". Nil se non è un importo.
+    static func cents(from text: String) -> Int? {
+        var t = text.filter { !$0.isWhitespace && $0 != "€" }
+        if t.isEmpty { return nil }
+        guard t.allSatisfy({ ("0"..."9").contains($0) || $0 == "." || $0 == "," }) else { return nil }
+        if t.contains(",") {
+            t = t.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+        } else if let dot = t.lastIndex(of: "."), t.distance(from: dot, to: t.endIndex) == 4 {
+            // Punto seguito da tre cifre: in Italia separa le migliaia.
+            t = t.replacingOccurrences(of: ".", with: "")
+        }
+        guard let value = Double(t), value < 100_000_000 else { return nil }
+        return Int((value * 100).rounded())
     }
 
     static let date: DateFormatter = {

@@ -47,6 +47,7 @@ final class AuthManager {
 
     private enum Keys {
         static let biometricsEnabled = "auth.biometricsEnabled"
+        static let installed = "app.installed"
         static let autoLock = "auth.autoLockSeconds"
     }
 
@@ -55,8 +56,25 @@ final class AuthManager {
         biometricsEnabled = defaults.object(forKey: Keys.biometricsEnabled) as? Bool ?? true
         autoLockSeconds = defaults.object(forKey: Keys.autoLock) as? Int ?? 60
 
+        forgetSecretsAfterReinstall()
         refreshBiometryType()
         phase = hasCredential ? .locked : .needsSetup
+    }
+
+    /// Il portachiavi sopravvive alla disinstallazione: senza questo, dopo una reinstallazione
+    /// l'app chiederebbe ancora la vecchia password. Se invece ci sono già dati, è un aggiornamento.
+    private func forgetSecretsAfterReinstall() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Keys.installed) else { return }
+        let fm = FileManager.default
+        let hasData = fm.fileExists(atPath: LibraryStore.libraryFile.path)
+            || !((try? fm.contentsOfDirectory(atPath: LibraryStore.mediaDirectory.path)) ?? []).isEmpty
+        if !hasData {
+            for account in [Self.credentialAccount, GoogleAuth.refreshAccount, DeliveryManager.telegramAccount] {
+                Keychain.delete(account: account)
+            }
+        }
+        defaults.set(true, forKey: Keys.installed)
     }
 
     // MARK: Stato credenziale
