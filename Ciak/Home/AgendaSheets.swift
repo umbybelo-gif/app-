@@ -23,12 +23,18 @@ struct AppointmentEditSheet: View {
     @State private var alertBefore: Int
     private let isNew: Bool
 
-    init(existing: Appointment?, day: Date, clientID: UUID? = nil) {
-        isNew = existing == nil
-        let start = existing?.start ?? Self.suggestedStart(on: day)
-        _draft = State(initialValue: existing ?? Appointment(title: "", clientID: clientID, start: start))
-        _hasAlert = State(initialValue: existing == nil || existing?.alertBefore != nil)
-        _alertBefore = State(initialValue: existing?.alertBefore ?? 30)
+    init(existing: Appointment) {
+        isNew = false
+        _draft = State(initialValue: existing)
+        _hasAlert = State(initialValue: existing.alertBefore != nil)
+        _alertBefore = State(initialValue: existing.alertBefore ?? 30)
+    }
+
+    init(clientID: UUID? = nil, start: Date, minutes: Int = 60, kind: Appointment.Kind = .meeting) {
+        isNew = true
+        _draft = State(initialValue: Appointment(title: "", kind: kind, clientID: clientID, start: start, minutes: minutes))
+        _hasAlert = State(initialValue: true)
+        _alertBefore = State(initialValue: 30)
     }
 
     /// La prossima ora piena se è oggi, altrimenti le dieci.
@@ -40,13 +46,14 @@ struct AppointmentEditSheet: View {
     private var cleanTitle: String { draft.title.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        EditSheet(title: isNew ? "Nuovo appuntamento" : "Appuntamento", canSave: !cleanTitle.isEmpty, onSave: save) {
+        EditSheet(title: isNew ? "Nuovo appuntamento" : "Appuntamento", canSave: true, onSave: save) {
             Section {
                 TextField("Di cosa si tratta", text: $draft.title)
                 Picker("Tipo", selection: $draft.kind) {
                     ForEach(Appointment.Kind.allCases) { Text($0.label).tag($0) }
                 }
                 ClientPicker(selection: $draft.clientID)
+                Toggle("Confermato", isOn: $draft.isConfirmed)
             }
             Section {
                 Toggle("Tutto il giorno", isOn: $draft.isAllDay)
@@ -55,7 +62,7 @@ struct AppointmentEditSheet: View {
                 } else {
                     DatePicker("Inizio", selection: $draft.start, displayedComponents: [.date, .hourAndMinute])
                     Picker("Durata", selection: $draft.minutes) {
-                        ForEach([15, 30, 45, 60, 90, 120, 180, 240, 480], id: \.self) { Text(Self.length($0)).tag($0) }
+                        ForEach(Formatters.durations(including: draft.minutes), id: \.self) { Text(Formatters.length($0)).tag($0) }
                     }
                 }
                 Toggle("Avvisami", isOn: $hasAlert)
@@ -81,22 +88,18 @@ struct AppointmentEditSheet: View {
         }
     }
 
-    private static func length(_ minutes: Int) -> String {
-        if minutes < 60 { return "\(minutes) minuti" }
-        let hours = Formatters.count(minutes / 60, "ora", "ore")
-        return minutes % 60 == 0 ? hours : "\(hours) e \(minutes % 60)"
-    }
-
     private static func advance(_ minutes: Int) -> String {
         switch minutes {
         case 0: return "All'inizio"
         case 1440: return "Un giorno prima"
-        default: return "\(length(minutes)) prima"
+        default: return "\(Formatters.length(minutes)) prima"
         }
     }
 
     private func save() {
-        draft.title = cleanTitle
+        // Al telefono si fissa in fretta: senza titolo basta il tipo con il nome del cliente.
+        let fallback = [draft.kind.label, store.client(draft.clientID)?.name].compactMap { $0 }.joined(separator: " con ")
+        draft.title = cleanTitle.isEmpty ? fallback : cleanTitle
         draft.alertBefore = hasAlert ? alertBefore : nil
         store.saveAppointment(draft)
     }
@@ -169,7 +172,7 @@ struct ReleaseSheet: View {
     private var cleanTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        EditSheet(title: "Nuova uscita", canSave: !cleanTitle.isEmpty, onSave: save) {
+        EditSheet(title: "Nuova pubblicazione", canSave: !cleanTitle.isEmpty, onSave: save) {
             Section {
                 TextField("Titolo del contenuto", text: $title)
                 ClientPicker(selection: $clientID)

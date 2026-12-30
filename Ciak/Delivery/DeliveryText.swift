@@ -17,7 +17,8 @@ enum DeliveryText {
                      "CLIENTE: \(client?.name ?? "—")",
                      "GIORNATA: \(project.name), \(Formatters.day.string(from: project.shootDate))",
                      ""]
-        if !sketch.script.isEmpty { lines += ["COPIONE E ISTRUZIONI", sketch.script, ""] }
+        if !sketch.notes.isEmpty { lines += ["ISTRUZIONI", sketch.notes, ""] }
+        if !sketch.script.isEmpty { lines += ["COPIONE", sketch.script, ""] }
         lines.append("RIPRESE")
         for clip in clips.sorted(by: { $0.take < $1.take }) {
             var line = "- \(takeName(clip, sketch: sketch)) · \(clip.durationLabel) · \(clip.technicalSummary)"
@@ -47,10 +48,11 @@ enum DeliveryText {
         Giornata: \(e(project.name)), \(e(Formatters.day.string(from: project.shootDate)))
         Clip: <b>\(e(sketch.title))</b>
         """
-        if !sketch.script.isEmpty {
+        let body = sketch.notes.isEmpty ? sketch.script : sketch.notes
+        if !body.isEmpty {
             // Telegram accetta 4096 caratteri: il copione intero è comunque su Drive.
-            let short = String(sketch.script.prefix(1500))
-            text += "\n\n\(e(short))\(short.count < sketch.script.count ? "…" : "")"
+            let short = String(body.prefix(1500))
+            text += "\n\n\(e(short))\(short.count < body.count ? "…" : "")"
         }
         if let link = sketch.driveLink { text += "\n\n<a href=\"\(e(link))\">Apri la cartella su Drive</a>" }
         return text

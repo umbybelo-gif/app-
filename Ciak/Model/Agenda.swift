@@ -2,17 +2,19 @@ import Foundation
 
 struct Appointment: Identifiable, Codable, Hashable {
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case meeting, call, delivery, personal
+        case meeting, call, editing, delivery, personal
         var id: String { rawValue }
 
-        var label: String {
+        var category: AgendaCategory {
             switch self {
-            case .meeting: return "Appuntamento"
-            case .call: return "Chiamata"
-            case .delivery: return "Consegna"
-            case .personal: return "Personale"
+            case .meeting: return .meeting
+            case .call: return .call
+            case .editing: return .editing
+            case .delivery: return .delivery
+            case .personal: return .personal
             }
         }
+        var label: String { category.label }
     }
 
     var id: UUID = UUID()
@@ -26,6 +28,66 @@ struct Appointment: Identifiable, Codable, Hashable {
     var notes: String = ""
     /// Minuti di anticipo dell'avviso. Nil se non serve.
     var alertBefore: Int? = 30
+    /// Falso finché l'altra persona non ha detto di sì.
+    var isConfirmed: Bool = true
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, kind, clientID, start, minutes, isAllDay, place, notes, alertBefore, isConfirmed
+    }
+}
+
+extension Appointment {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .meeting
+        clientID = try c.decodeIfPresent(UUID.self, forKey: .clientID)
+        start = try c.decode(Date.self, forKey: .start)
+        minutes = try c.decodeIfPresent(Int.self, forKey: .minutes) ?? 60
+        isAllDay = try c.decodeIfPresent(Bool.self, forKey: .isAllDay) ?? false
+        place = try c.decodeIfPresent(String.self, forKey: .place) ?? ""
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        alertBefore = try c.decodeIfPresent(Int.self, forKey: .alertBefore)
+        isConfirmed = try c.decodeIfPresent(Bool.self, forKey: .isConfirmed) ?? true
+    }
+}
+
+/// I tipi di impegno. Ognuno ha il suo colore sul calendario.
+enum AgendaCategory: String, CaseIterable, Identifiable {
+    case shoot, editing, release, call, meeting, delivery, personal
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .shoot: return "Riprese"
+        case .editing: return "Montaggio"
+        case .release: return "Pubblicazione"
+        case .call: return "Call"
+        case .meeting: return "Incontro di persona"
+        case .delivery: return "Consegna"
+        case .personal: return "Personale"
+        }
+    }
+
+    var usualMinutes: Int {
+        switch self {
+        case .shoot, .editing: return 240
+        case .call, .release, .delivery: return 30
+        case .meeting, .personal: return 60
+        }
+    }
+
+    var kind: Appointment.Kind? {
+        switch self {
+        case .shoot, .release: return nil
+        case .editing: return .editing
+        case .call: return .call
+        case .meeting: return .meeting
+        case .delivery: return .delivery
+        case .personal: return .personal
+        }
+    }
 }
 
 struct TodoItem: Identifiable, Codable, Hashable {
@@ -55,12 +117,16 @@ struct AgendaItem: Identifiable, Hashable {
     }
 
     var source: Source
+    var category: AgendaCategory
     var date: Date
+    /// Nil per ciò che non ha una durata, come un'uscita.
+    var end: Date? = nil
     var isAllDay: Bool
     var title: String
     var detail: String
     var clientID: UUID?
     var isDone = false
+    var isTentative = false
 
     var id: Source { source }
 }
@@ -76,23 +142,27 @@ struct Agenda {
         func line(_ parts: String?...) -> String { parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") }
 
         var all = (library.appointments ?? []).map { item in
-            AgendaItem(source: .appointment(item.id), date: item.start, isAllDay: item.isAllDay, title: item.title,
+            AgendaItem(source: .appointment(item.id), category: item.kind.category, date: item.start,
+                       end: item.isAllDay ? nil : item.start.addingTimeInterval(TimeInterval(item.minutes * 60)),
+                       isAllDay: item.isAllDay, title: item.title,
                        detail: line(item.kind.label, item.clientID.flatMap { names[$0] }, item.place),
-                       clientID: item.clientID)
+                       clientID: item.clientID, isTentative: !item.isConfirmed)
         }
         for project in library.projects {
             let name = project.clientID.flatMap { names[$0] }
             let owner = name == nil ? nil : project.clientID
             if !project.isPlanning && !project.isArchived {
-                all.append(AgendaItem(source: .shoot(project.id), date: project.shootDate, isAllDay: !project.hasTime,
+                all.append(AgendaItem(source: .shoot(project.id), category: .shoot, date: project.shootDate,
+                                      end: project.hasTime ? project.shootDate.addingTimeInterval(TimeInterval(project.minutes * 60)) : nil,
+                                      isAllDay: !project.hasTime,
                                       title: project.name, detail: line("Riprese", name), clientID: owner))
             }
             for sketch in project.sketches {
                 guard let date = sketch.publishAt else { continue }
                 let done = sketch.status == .published
                 all.append(AgendaItem(source: .release(RecordingTarget(projectID: project.id, sketchID: sketch.id)),
-                                      date: date, isAllDay: false, title: sketch.title,
-                                      detail: line(done ? "Uscita" : "Esce", sketch.platform, name),
+                                      category: .release, date: date, isAllDay: false, title: sketch.title,
+                                      detail: line(done ? "Pubblicata" : "Pubblicazione", sketch.platform, name),
                                       clientID: owner, isDone: done))
             }
         }
@@ -150,24 +220,33 @@ enum TodoOrder {
 
 /// Ciò che l'app nota da sola: risposte dei clienti e uscite passate da confermare.
 struct FollowUp: Identifiable, Hashable {
-    enum Reason: Hashable { case changesRequested(String), releasePassed }
-    var target: RecordingTarget
+    enum Reason: Hashable { case changesRequested(String), releasePassed, unconfirmed(Date) }
+    var source: AgendaItem.Source
     var title: String
     var clientName: String?
     var reason: Reason
-    var id: RecordingTarget { target }
+    var id: AgendaItem.Source { source }
 
     static func all(in library: LibraryFile, now: Date = Date()) -> [FollowUp] {
-        library.projects.flatMap { project -> [FollowUp] in
+        // Un impegno in sospeso va chiarito prima che arrivi: si segnala tre giorni prima.
+        let soon = now.addingTimeInterval(3 * 86_400)
+        let pending = (library.appointments ?? [])
+            .filter { !$0.isConfirmed && $0.start > now && $0.start < soon }
+            .sorted { $0.start < $1.start }
+            .map { item in
+                FollowUp(source: .appointment(item.id), title: item.title,
+                         clientName: library.clients.first { $0.id == item.clientID }?.name, reason: .unconfirmed(item.start))
+            }
+        return pending + library.projects.flatMap { project -> [FollowUp] in
             let name = library.clients.first { $0.id == project.clientID }?.name
             return project.sketches.compactMap { sketch in
                 guard sketch.status != .published else { return nil }
-                let target = RecordingTarget(projectID: project.id, sketchID: sketch.id)
+                let source = AgendaItem.Source.release(RecordingTarget(projectID: project.id, sketchID: sketch.id))
                 if let answer = sketch.currentAnswer, !answer.isApproval {
-                    return FollowUp(target: target, title: sketch.title, clientName: name, reason: .changesRequested(answer.comment))
+                    return FollowUp(source: source, title: sketch.title, clientName: name, reason: .changesRequested(answer.comment))
                 }
                 if let date = sketch.publishAt, date < now {
-                    return FollowUp(target: target, title: sketch.title, clientName: name, reason: .releasePassed)
+                    return FollowUp(source: source, title: sketch.title, clientName: name, reason: .releasePassed)
                 }
                 return nil
             }
@@ -194,7 +273,7 @@ struct Reminder: Hashable {
                 ? calendar.date(bySettingHour: 9, minute: 0, second: 0, of: item.start) ?? item.start
                 : item.start.addingTimeInterval(TimeInterval(-before * 60))
             let when = item.isAllDay ? "Oggi" : Formatters.hour.string(from: item.start)
-            let parts = [when, item.clientID.flatMap { names[$0] }, item.place.isEmpty ? nil : item.place]
+            let parts = [when, item.isConfirmed ? nil : "da confermare", item.clientID.flatMap { names[$0] }, item.place.isEmpty ? nil : item.place]
             all.append(Reminder(id: "app-\(item.id)", date: date, title: item.title,
                                 body: parts.compactMap { $0 }.joined(separator: ", ")))
         }

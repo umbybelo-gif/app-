@@ -11,6 +11,7 @@ final class LibraryStore {
     private(set) var projects: [Project] = []
     private(set) var appointments: [Appointment] = []
     private(set) var todos: [TodoItem] = []
+    private(set) var workHours = WorkHours()
     private(set) var portalDeletions: [PortalDeletion] = []
     var loadError: String?
 
@@ -77,11 +78,12 @@ final class LibraryStore {
         portalDeletions = file.portalDeletions ?? []
         appointments = file.appointments ?? []
         todos = file.todos ?? []
+        workHours = file.workHours ?? WorkHours()
     }
 
     var snapshot: LibraryFile {
         LibraryFile(clients: clients, projects: projects, portalDeletions: portalDeletions,
-                    appointments: appointments, todos: todos)
+                    appointments: appointments, todos: todos, workHours: workHours)
     }
 
     private func save() {
@@ -245,6 +247,17 @@ final class LibraryStore {
         } else {
             appointments.append(appointment)
         }
+        save()
+    }
+
+    func setConfirmed(_ id: UUID, _ confirmed: Bool) {
+        guard let i = appointments.firstIndex(where: { $0.id == id }) else { return }
+        appointments[i].isConfirmed = confirmed
+        save()
+    }
+
+    func setWorkHours(_ hours: WorkHours) {
+        workHours = hours
         save()
     }
 

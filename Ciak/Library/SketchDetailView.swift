@@ -9,7 +9,8 @@ struct SketchDetailView: View {
     @State private var showRename = false
     @State private var renameText = ""
     @State private var editingScript = false
-    @State private var scriptDraft = ""
+    @State private var editingNotes = false
+    @State private var notesDraft = ""
     @State private var selection = Set<UUID>()
     @State private var isSelecting = false
     @State private var exportURL: URL?
@@ -51,8 +52,11 @@ struct SketchDetailView: View {
             store.updateSketch(target, title: renameText.trimmingCharacters(in: .whitespaces))
         }
         .sheet(isPresented: $editingScript) {
-            TextEditorSheet(title: "Copione e istruzioni", text: $scriptDraft) {
-                store.updateSketch(target, script: scriptDraft)
+            ScriptSheet(target: target, text: sketch?.script ?? "")
+        }
+        .sheet(isPresented: $editingNotes) {
+            TextEditorSheet(title: "Istruzioni per chi monta", text: $notesDraft) {
+                store.updateSketch(target, notes: notesDraft)
             }
         }
         .sheet(isPresented: $showMovePicker) {
@@ -88,17 +92,7 @@ struct SketchDetailView: View {
 
                 if let link = sketch.driveLink { deliveryCard(sketch, link: link) }
 
-                if !sketch.script.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Copione").techFont(9, weight: .bold).foregroundStyle(Ink.faint)
-                        Text(sketch.script)
-                            .font(.system(size: 14))
-                            .foregroundStyle(Ink.text.opacity(0.9))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(14)
-                    .card(radius: 14)
-                }
+                scriptCard(sketch)
 
                 if sketch.clips.isEmpty {
                     VStack(spacing: 10) {
@@ -123,6 +117,32 @@ struct SketchDetailView: View {
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
+    }
+
+    @ViewBuilder
+    private func scriptCard(_ sketch: Sketch) -> some View {
+        Button { editingScript = true } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Copione").font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.dim)
+                Text(sketch.script.isEmpty ? "Scrivilo o importalo: lo leggerai sullo schermo mentre registri."
+                                           : sketch.script)
+                    .font(.system(size: 16))
+                    .foregroundStyle(sketch.script.isEmpty ? Ink.dim : Ink.text)
+                    .lineLimit(6)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Ink.surface)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        if !sketch.notes.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Istruzioni per chi monta").font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.dim)
+                Text(sketch.notes).font(.system(size: 16)).foregroundStyle(Ink.text)
+            }
+        }
     }
 
     private func hero(_ sketch: Sketch) -> some View {
@@ -358,9 +378,13 @@ struct SketchDetailView: View {
                 } label: { Label("Rinomina", systemImage: "pencil") }
 
                 Button {
-                    scriptDraft = sketch?.script ?? ""
                     editingScript = true
-                } label: { Label("Copione e istruzioni", systemImage: "text.alignleft") }
+                } label: { Label("Copione", systemImage: "text.alignleft") }
+
+                Button {
+                    notesDraft = sketch?.notes ?? ""
+                    editingNotes = true
+                } label: { Label("Istruzioni per chi monta", systemImage: "scissors") }
 
                 Divider()
 

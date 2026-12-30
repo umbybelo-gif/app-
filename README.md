@@ -198,8 +198,18 @@ incassare e riprese buone, il **rosso** è registrazione o pagamento scaduto. Le
 
 ### Agenda
 La prima pagina riunisce tutto: calendario a settimana o mese, appuntamenti, giornate di riprese, uscite dei
-contenuti, ciò che aspetta te e la lista delle cose da fare. Ogni cliente ha il suo colore. Il telefono avvisa
+contenuti, ciò che aspetta te e la lista delle cose da fare. Ogni tipo di impegno ha il suo colore; se è solo
+contornato è da confermare. Il telefono avvisa
 prima degli appuntamenti, alle uscite e alle 9 per le cose da fare con una data.
+
+**Quando sono libero?** propone il primo orario disponibile e i successivi, in base ai tuoi orari di lavoro
+(ingranaggio › Orari di lavoro), agli impegni e al margine per spostarti. Conosce solo l'agenda di Ciak, non il
+Calendario dell'iPhone.
+
+### Copione sullo schermo
+Ogni clip ha il suo copione: scrivilo, incollalo o importalo (testo, RTF, PDF). Nella fotocamera compare in alto,
+vicino all'obiettivo, una battuta per riga o in scorrimento automatico, con grandezza, trasparenza e velocità
+regolabili. Lo vede solo chi registra: nel video non c'è.
 
 ### Clienti e organizzazione
 - **Clienti** con foto, referente, settore, telefono, email, indirizzo, Instagram, TikTok, sito e note

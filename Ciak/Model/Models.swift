@@ -250,13 +250,15 @@ struct Project: Identifiable, Codable, Hashable {
     var shootDate: Date = Date()
     /// Vero se conta anche l'ora di `shootDate`.
     var hasTime: Bool = false
+    /// Durata prevista, quando c'è un orario.
+    var minutes: Int = 240
     /// Raccoglitore di contenuti programmati e non ancora girati: non è una vera giornata.
     var isPlanning: Bool = false
     var driveFolderID: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, notes, createdAt, colorIndex, isArchived, sketches
-        case clientID, shootDate, hasTime, isPlanning, driveFolderID
+        case clientID, shootDate, hasTime, minutes, isPlanning, driveFolderID
     }
 
     var clipCount: Int { sketches.reduce(0) { $0 + $1.clips.count } }
@@ -278,6 +280,7 @@ extension Project {
         clientID = try c.decodeIfPresent(UUID.self, forKey: .clientID)
         shootDate = try c.decodeIfPresent(Date.self, forKey: .shootDate) ?? created
         hasTime = try c.decodeIfPresent(Bool.self, forKey: .hasTime) ?? false
+        minutes = try c.decodeIfPresent(Int.self, forKey: .minutes) ?? 240
         isPlanning = try c.decodeIfPresent(Bool.self, forKey: .isPlanning) ?? false
         driveFolderID = try c.decodeIfPresent(String.self, forKey: .driveFolderID)
     }
@@ -549,6 +552,7 @@ struct LibraryFile: Codable {
     var portalDeletions: [PortalDeletion]? = nil
     var appointments: [Appointment]? = nil
     var todos: [TodoItem]? = nil
+    var workHours: WorkHours? = nil
 
     static func decode(_ data: Data) throws -> LibraryFile {
         let decoder = JSONDecoder()
@@ -651,6 +655,18 @@ enum Formatters {
         f.dateFormat = "MMM"
         return f
     }()
+
+    /// Le durate da proporre, compresa quella attuale anche se è insolita.
+    static func durations(including current: Int) -> [Int] {
+        Set([15, 30, 45, 60, 90, 120, 180, 240, 480, current]).sorted()
+    }
+
+    /// "45 minuti", "1 ora e 30".
+    static func length(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes) minuti" }
+        let hours = count(minutes / 60, "ora", "ore")
+        return minutes % 60 == 0 ? hours : "\(hours) e \(minutes % 60)"
+    }
 
     /// "1 clip", "3 giornate".
     static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }

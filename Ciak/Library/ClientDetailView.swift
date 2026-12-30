@@ -90,7 +90,7 @@ struct ClientDetailView: View {
             // Su viste diverse, così ogni foglio ha il suo punto di partenza.
             Color.clear.sheet(isPresented: $addingDay) { DayEditSheet(existing: nil, clientID: clientID) }
             Color.clear.sheet(isPresented: $addingAppointment) {
-                AppointmentEditSheet(existing: nil, day: Date(), clientID: clientID)
+                AvailabilityView(clientID: clientID)
             }
             Color.clear.sheet(isPresented: $addingRelease) { ReleaseSheet(day: Date(), clientID: clientID) }
             Color.clear.sheet(isPresented: $showPortal) { PortalAccessView(client: client) }
@@ -197,8 +197,8 @@ struct ClientDetailView: View {
         if !today.isEmpty { AgendaDays(days: [(day: Date(), items: today)]) }
         AgendaDays(days: next)
         HStack(spacing: 10) {
-            Button("Appuntamento") { addingAppointment = true }
-            Button("Uscita") { addingRelease = true }
+            Button("Trova una data") { addingAppointment = true }
+            Button("Pubblicazione") { addingRelease = true }
         }
         .buttonStyle(OutlineButtonStyle())
         TodoList(clientID: clientID)

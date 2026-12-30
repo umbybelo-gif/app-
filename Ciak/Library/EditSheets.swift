@@ -257,13 +257,16 @@ struct DayEditSheet: View {
     @State private var name: String
     @State private var date: Date
     @State private var hasTime: Bool
+    @State private var minutes: Int
     @State private var clientID: UUID?
 
-    init(existing: Project?, clientID: UUID?, day: Date = Date()) {
+    /// Con `minutes` la giornata nasce già con un orario preciso.
+    init(existing: Project?, clientID: UUID?, start: Date = AppointmentEditSheet.suggestedStart(on: Date()), minutes: Int? = nil) {
         self.existing = existing
         _name = State(initialValue: existing?.name ?? "")
-        _date = State(initialValue: existing?.shootDate ?? AppointmentEditSheet.suggestedStart(on: day))
-        _hasTime = State(initialValue: existing?.hasTime ?? false)
+        _date = State(initialValue: existing?.shootDate ?? start)
+        _hasTime = State(initialValue: existing?.hasTime ?? (minutes != nil))
+        _minutes = State(initialValue: existing?.minutes ?? minutes ?? 240)
         _clientID = State(initialValue: clientID)
     }
 
@@ -276,8 +279,15 @@ struct DayEditSheet: View {
                 if !isPlanning {
                     DatePicker("Data", selection: $date, displayedComponents: hasTime ? [.date, .hourAndMinute] : .date)
                     Toggle("Con orario", isOn: $hasTime)
+                    if hasTime {
+                        Picker("Durata", selection: $minutes) {
+                            ForEach(Formatters.durations(including: minutes), id: \.self) { Text(Formatters.length($0)).tag($0) }
+                        }
+                    }
                 }
                 ClientPicker(selection: $clientID)
+            } footer: {
+                if !isPlanning && !hasTime { Text("Senza orario, in agenda tutto il giorno risulta occupato.") }
             }
         }
     }
@@ -289,6 +299,7 @@ struct DayEditSheet: View {
             if !clean.isEmpty { project.name = clean }
             project.shootDate = date
             project.hasTime = hasTime
+            project.minutes = minutes
             project.clientID = clientID
         }
     }

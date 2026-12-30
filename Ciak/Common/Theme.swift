@@ -3,8 +3,8 @@ import SwiftUI
 // MARK: - Colori
 
 /// L'idea è il foglio di camera sul set: fondo lavagna, righe sottili, numeri grandi e pezzi di nastro.
-/// Il colore ha sempre un significato: ogni cliente ha il suo, il giallo sono soldi da incassare
-/// (e la ripresa buona), il rosso è registrazione o scadenza passata. Niente sfumature, aloni o ombre.
+/// Il colore ha sempre un significato: ogni cliente ha il suo nella propria scheda, ogni tipo di impegno
+/// ha il suo in agenda. Il rosso è sempre registrazione o ritardo. Niente sfumature, aloni o ombre.
 enum Ink {
     static let bg = Color(hex: "1C2321")
     static let surface = Color(hex: "26302C")
@@ -38,6 +38,20 @@ extension Color {
     }
 
     static func project(_ index: Int) -> Color { Color(hex: ProjectPalette.hex(index)) }
+}
+
+extension AgendaCategory {
+    var color: Color {
+        switch self {
+        case .shoot: return Ink.live
+        case .editing: return Color(hex: "BBA0EA")
+        case .release: return Ink.gold
+        case .call: return Color(hex: "7CC4E8")
+        case .meeting: return Ink.good
+        case .delivery: return Color(hex: "F0A868")
+        case .personal: return Color(hex: "B9C1BC")
+        }
+    }
 }
 
 extension SketchStatus {
@@ -200,6 +214,20 @@ struct OutlineButtonStyle: ButtonStyle {
             .foregroundStyle(Ink.text)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
+            .overlay(Rectangle().strokeBorder(Ink.strokeStrong, lineWidth: 1))
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// Azione rapida dentro una riga.
+struct SmallButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Ink.text)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
             .overlay(Rectangle().strokeBorder(Ink.strokeStrong, lineWidth: 1))
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.6 : 1)

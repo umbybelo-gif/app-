@@ -31,7 +31,7 @@ struct MainView: View {
 
 struct HomeView: View {
     private enum NewItem: String, Identifiable {
-        case appointment, day, release, todo
+        case appointment, day, release, todo, availability
         var id: String { rawValue }
     }
 
@@ -52,6 +52,7 @@ struct HomeView: View {
                     header
                     CalendarGrid(agenda: agenda, selected: $selected, isMonth: $isMonth)
                     today(agenda)
+                    availability(library)
                     FollowUpList(items: FollowUp.all(in: library))
                     TodoList()
                     upcoming(agenda)
@@ -69,8 +70,9 @@ struct HomeView: View {
         }
         .sheet(item: $adding) { item in
             switch item {
-            case .appointment: AppointmentEditSheet(existing: nil, day: selected)
-            case .day: DayEditSheet(existing: nil, clientID: nil, day: selected)
+            case .appointment: AppointmentEditSheet(start: AppointmentEditSheet.suggestedStart(on: selected))
+            case .day: DayEditSheet(existing: nil, clientID: nil, start: AppointmentEditSheet.suggestedStart(on: selected))
+            case .availability: AvailabilityView()
             case .release: ReleaseSheet(day: selected)
             case .todo: TodoEditSheet(existing: nil, day: selected)
             }
@@ -112,6 +114,26 @@ struct HomeView: View {
             }
             ForEach(items) { AgendaRow(item: $0) }
         }
+    }
+
+    private func availability(_ library: LibraryFile) -> some View {
+        Button { adding = .availability } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Quando sono libero?").font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.text)
+                    Text(Availability(library).first(for: 60).map {
+                        "Prima ora libera: \(Formatters.weekday.string(from: $0)), \(Formatters.hour.string(from: $0))"
+                    } ?? "Nessuna ora libera nei prossimi 90 giorni")
+                    .font(.system(size: 14)).foregroundStyle(Ink.dim).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.dim)
+            }
+            .padding(16)
+            .background(Ink.surface)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -180,6 +202,10 @@ struct CalendarGrid: View {
                     if let day { cell(day, marks[day] ?? []) } else { Color.clear.frame(height: 50) }
                 }
             }
+            let shown = Set(cells.compactMap { $0 }.flatMap { marks[$0] ?? [] }.map(\.category))
+            if !shown.isEmpty {
+                CategoryLegend(categories: AgendaCategory.allCases.filter(shown.contains)).padding(.top, 8)
+            }
         }
     }
 
@@ -198,11 +224,11 @@ struct CalendarGrid: View {
                     .foregroundStyle(isSelected ? Ink.onTape : Ink.text)
                 HStack(spacing: 2) {
                     ForEach(Array(items.prefix(3))) { item in
-                        ClientMark(clientID: item.clientID, fallback: isSelected ? Ink.onTape : Ink.dim)
-                            .frame(width: 9, height: 5)
+                        // Sul giorno scelto il fondo è chiaro: i colori non si leggerebbero.
+                        CategoryMark(item: item, tint: isSelected ? Ink.onTape : nil).frame(width: 9, height: 6)
                     }
                 }
-                .frame(height: 5)
+                .frame(height: 6)
             }
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(isSelected ? Ink.text : Color.clear)
@@ -215,14 +241,36 @@ struct CalendarGrid: View {
     }
 }
 
-/// Un segno nel colore del cliente.
-struct ClientMark: View {
-    let clientID: UUID?
-    var fallback: Color = Ink.dim
-    @Environment(LibraryStore.self) private var store
+/// Il segno di un impegno: pieno se è confermato, solo contorno se è in sospeso.
+struct CategoryMark: View {
+    let item: AgendaItem
+    var tint: Color?
 
     var body: some View {
-        Rectangle().fill(store.client(clientID).map { Color.project($0.colorIndex) } ?? fallback)
+        let color = tint ?? item.category.color
+        if item.isTentative {
+            Rectangle().strokeBorder(color, lineWidth: 1.5)
+        } else {
+            Rectangle().fill(color)
+        }
+    }
+}
+
+/// Cosa vuol dire ogni colore: solo i tipi presenti nel periodo mostrato.
+struct CategoryLegend: View {
+    let categories: [AgendaCategory]
+    private let columns = [GridItem(.adaptive(minimum: 104), spacing: 10)]
+
+    var body: some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+            ForEach(categories) { category in
+                HStack(spacing: 6) {
+                    Rectangle().fill(category.color).frame(width: 12, height: 12)
+                    Text(category == .meeting ? "Incontro" : category.label).font(.system(size: 13))
+                        .foregroundStyle(Ink.dim).lineLimit(1)
+                }
+            }
+        }
     }
 }
 
@@ -238,6 +286,12 @@ struct AgendaRow: View {
             switch item.source {
             case .appointment(let id):
                 Button { editing = store.appointments.first { $0.id == id } } label: { row }
+                    .contextMenu {
+                        Button { store.setConfirmed(id, item.isTentative) } label: {
+                            Label(item.isTentative ? "Segna confermato" : "Segna da confermare",
+                                  systemImage: item.isTentative ? "checkmark" : "questionmark")
+                        }
+                    }
             case .shoot(let id):
                 NavigationLink(value: Route.day(id)) { row }
             case .release(let target):
@@ -252,22 +306,34 @@ struct AgendaRow: View {
             }
         }
         .buttonStyle(.plain)
-        .sheet(item: $editing) { AppointmentEditSheet(existing: $0, day: $0.start) }
+        .sheet(item: $editing) { AppointmentEditSheet(existing: $0) }
     }
 
     private var row: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text(item.isAllDay ? "Tutto\nil giorno" : Formatters.hour.string(from: item.date))
-                    .font(.system(size: item.isAllDay ? 13 : 17, weight: item.isAllDay ? .regular : .semibold).monospacedDigit())
-                    .foregroundStyle(item.isAllDay ? Ink.dim : Ink.text)
-                    .frame(width: 58, alignment: .leading)
-                ClientMark(clientID: item.clientID).frame(width: 6)
+                VStack(alignment: .leading, spacing: 2) {
+                    if item.isAllDay {
+                        Text("Tutto\nil giorno").font(.system(size: 13)).foregroundStyle(Ink.dim)
+                    } else {
+                        Text(Formatters.hour.string(from: item.date))
+                            .font(.system(size: 17, weight: .semibold).monospacedDigit()).foregroundStyle(Ink.text)
+                        if let end = item.end {
+                            Text(Formatters.hour.string(from: end)).font(.system(size: 14).monospacedDigit())
+                                .foregroundStyle(Ink.dim)
+                        }
+                    }
+                }
+                .frame(width: 58, alignment: .leading)
+                CategoryMark(item: item).frame(width: 7)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.text)
                         .multilineTextAlignment(.leading)
                     Text(item.detail).font(.system(size: 14)).foregroundStyle(Ink.dim)
                         .multilineTextAlignment(.leading)
+                    if item.isTentative {
+                        Text("Da confermare").font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.text)
+                    }
                 }
                 .padding(.vertical, 4)
                 Spacer(minLength: 0)
@@ -290,15 +356,16 @@ struct AgendaRow: View {
 struct FollowUpList: View {
     let items: [FollowUp]
     @Environment(LibraryStore.self) private var store
+    @State private var editing: Appointment?
 
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                SectionHeader(title: "Aspettano te")
+                SectionHeader(title: "Aspettano te").sheet(item: $editing) { AppointmentEditSheet(existing: $0) }
                 ForEach(items) { item in
                     VStack(spacing: 0) {
                         HStack(spacing: 12) {
-                            NavigationLink(value: Route.sketch(item.target)) {
+                            open(item) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.text)
                                     Text(text(item)).font(.system(size: 14)).foregroundStyle(Ink.dim)
@@ -308,13 +375,7 @@ struct FollowUpList: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            if item.reason == .releasePassed {
-                                Button("Pubblicata") { store.updateSketch(item.target, status: .published) }
-                                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Ink.text)
-                                    .padding(.horizontal, 12).frame(minHeight: 40)
-                                    .overlay(Rectangle().strokeBorder(Ink.strokeStrong, lineWidth: 1))
-                                    .buttonStyle(.plain)
-                            }
+                            quickAction(item)
                         }
                         .padding(.vertical, 12)
                         Rule()
@@ -324,8 +385,32 @@ struct FollowUpList: View {
         }
     }
 
+    @ViewBuilder
+    private func open<L: View>(_ item: FollowUp, @ViewBuilder label: () -> L) -> some View {
+        switch item.source {
+        case .release(let target): NavigationLink(value: Route.sketch(target), label: label)
+        case .shoot(let id): NavigationLink(value: Route.day(id), label: label)
+        case .appointment(let id): Button(action: { editing = store.appointments.first { $0.id == id } }, label: label)
+        }
+    }
+
+    @ViewBuilder
+    private func quickAction(_ item: FollowUp) -> some View {
+        switch (item.reason, item.source) {
+        case (.releasePassed, .release(let target)):
+            Button("Pubblicata") { store.updateSketch(target, status: .published) }.buttonStyle(SmallButtonStyle())
+        case (.unconfirmed, .appointment(let id)):
+            Button("Confermato") { store.setConfirmed(id, true) }.buttonStyle(SmallButtonStyle())
+        default:
+            EmptyView()
+        }
+    }
+
     private func text(_ item: FollowUp) -> String {
         switch item.reason {
+        case .unconfirmed(let date):
+            let when = "\(Formatters.weekday.string(from: date)) alle \(Formatters.hour.string(from: date)), da confermare"
+            return [item.clientName, when].compactMap { $0 }.joined(separator: ", ")
         case .changesRequested(let comment): return "\(item.clientName ?? "Il cliente") chiede: \(comment)"
         case .releasePassed:
             return [item.clientName, "l'ora di uscita è passata"].compactMap { $0 }.joined(separator: ", ")

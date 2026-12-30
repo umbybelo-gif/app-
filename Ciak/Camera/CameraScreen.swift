@@ -19,6 +19,8 @@ struct CameraScreen: View {
     @State private var errorMessage: String?
     @State private var showPhotoImport = false
     @State private var showFileImport = false
+    @State private var prompter = PrompterSettings.load()
+    @State private var showPrompter = false
 
     private var sketch: Sketch? { store.sketch(target) }
     private var project: Project? { store.project(target.projectID) }
@@ -40,6 +42,9 @@ struct CameraScreen: View {
 
             VStack {
                 topBar
+                if prompter.isOn, let script = sketch?.script, !Script.lines(script).isEmpty {
+                    PrompterView(script: script, settings: prompter, isRecording: camera.isRecording)
+                }
                 Spacer()
                 bottomBar
             }
@@ -67,6 +72,9 @@ struct CameraScreen: View {
         }
         .sheet(isPresented: $showSettings) {
             CaptureSettingsSheet(camera: camera)
+        }
+        .sheet(isPresented: $showPrompter) {
+            PrompterSheet(target: target, settings: $prompter)
         }
         .sheet(isPresented: $showManualControls) {
             ManualControlsSheet(camera: camera)
@@ -268,6 +276,10 @@ struct CameraScreen: View {
                 circleButton(camera.torchOn ? "bolt.fill" : "bolt.slash",
                              active: camera.torchOn) { camera.toggleTorch() }
             }
+            circleButton("text.alignleft", active: prompter.isOn && sketch?.script.isEmpty == false) {
+                showPrompter = true
+            }
+            .accessibilityLabel("Copione")
             circleButton("dial.medium", active: camera.isFocusLocked || camera.isExposureLocked) {
                 showManualControls = true
             }

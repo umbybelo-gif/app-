@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var cleanupResult: String?
     @State private var checking = false
+    @State private var showHours = false
     @Environment(DeliveryManager.self) private var delivery
     @Environment(PortalManager.self) private var portal
 
@@ -37,6 +38,8 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button { showHours = true } label: { Label("Orari di lavoro", systemImage: "clock") }
+                        .sheet(isPresented: $showHours) { WorkHoursSheet(hours: store.workHours) }
                     NavigationLink(value: Route.payments) { Label("Area riservata", systemImage: "lock") }
                 }
 
