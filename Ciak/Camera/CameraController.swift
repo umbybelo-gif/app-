@@ -47,6 +47,12 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
     var shutterDenominator: Double = 60
     var isWhiteBalanceLocked = false
     var colorTemperature: Float = 5200
+    /// Vero quando si usa una lente sola: è l'unico modo per avere i comandi manuali.
+    private(set) var isSingleLens = false
+    /// Perché un comando manuale non è disponibile, da mostrare accanto al comando.
+    var manualNote: String?
+    /// A registrazione avviata non si può più cambiare lente: il video si interromperebbe.
+    var canGoManual: Bool { isSingleLens || isFrontCamera || !isRecording }
 
     var availableResolutions: [Resolution] = []
     var availableFrameRates: [Double] = []
@@ -86,6 +92,13 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
     @ObservationIgnored private var pendingURL: URL?
     /// Moltiplicatore fra zoom mostrato e zoom reale (2 sui telefoni con ultra-grandangolo).
     @ObservationIgnored private var zoomDisplayBase: CGFloat = 1
+
+    // Usati solo sulla coda della sessione.
+    @ObservationIgnored private var lenses: [AVCaptureDevice] = []
+    @ObservationIgnored private var lensMap = LensMap(lensCount: 1, switchOvers: [], hasUltraWide: false)
+    @ObservationIgnored private var manualFocus: Float?
+    @ObservationIgnored private var manualExposure: (shutter: Double, iso: Float)?
+    @ObservationIgnored private var manualTemperature: Float?
 
     private var device: AVCaptureDevice? { videoInput?.device }
 
@@ -331,6 +344,8 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
                 return
             }
             session.commitConfiguration()
+            // Cambiare formato riporta il sensore in automatico.
+            applyManualValues(device)
 
             let stabilization = applyStabilization(format: format, preference: desired.stabilization)
             let codec = applyCodec(desired.codec)
@@ -503,10 +518,12 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
 
     private func refreshZoomRange() {
         guard let device else { return }
-        let hasUltraWide = device.constituentDevices.contains { $0.deviceType == .builtInUltraWideCamera }
-        zoomDisplayBase = hasUltraWide ? 2.0 : 1.0
+        let single = !lenses.contains(where: { $0 == device }) ? nil : lensMap
+        if device.isVirtualDevice { zoomDisplayBase = Self.lensMap(of: device).base }
+        else if single == nil { zoomDisplayBase = 1 }
 
-        minZoom = device.minAvailableVideoZoomFactor / zoomDisplayBase
+        // Con una lente sola le altre restano raggiungibili dai pulsanti dello zoom.
+        minZoom = single?.factors.first ?? device.minAvailableVideoZoomFactor / zoomDisplayBase
         maxZoom = min(device.maxAvailableVideoZoomFactor / zoomDisplayBase, 15)
 
         // Fermate rapide sui punti di passaggio fra le lenti reali.
@@ -514,6 +531,7 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
         for value in device.virtualDeviceSwitchOverVideoZoomFactors {
             stops.append(CGFloat(truncating: value) / zoomDisplayBase)
         }
+        stops.append(contentsOf: single?.factors ?? [])
         stops.append(contentsOf: [2, 5].map { CGFloat($0) })
         zoomStops = Array(Set(stops.map { ($0 * 10).rounded() / 10 }))
             .filter { $0 >= minZoom - 0.01 && $0 <= maxZoom }
@@ -629,13 +647,15 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
                 .userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? (error == nil)
             onFinishedRecording?(outputFileURL, metadata, recoverable ? nil : error)
         }
+        // Se durante la ripresa si è rimesso tutto in automatico, ora si può cambiare lente.
+        leaveSingleLensIfAutomatic()
     }
 
     // MARK: Controlli manuali
 
     func switchCamera() {
         sessionQueue.async { [self] in
-            guard let current = videoInput else { return }
+            guard let current = videoInput, !movieOutput.isRecording else { return }
             let wantFront = current.device.position != .front
             guard let newDevice = Self.bestCamera(front: wantFront),
                   let newInput = try? AVCaptureDeviceInput(device: newDevice)
@@ -650,6 +670,11 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
                 session.addInput(current)
             }
             session.commitConfiguration()
+            manualFocus = nil
+            manualExposure = nil
+            manualTemperature = nil
+            lenses = []
+            publishManualState()
 
             applyFormat()
             refreshCapabilities()
@@ -657,9 +682,168 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
         }
     }
 
+    // MARK: Lente singola
+
+    private static func lensMap(of device: AVCaptureDevice) -> LensMap {
+        LensMap(lensCount: device.constituentDevices.count,
+                switchOvers: device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) },
+                hasUltraWide: device.constituentDevices.contains { $0.deviceType == .builtInUltraWideCamera })
+    }
+
+    /// Cambia ingresso mantenendo l'inquadratura. Da chiamare sulla coda della sessione, mai registrando.
+    private func swap(to newDevice: AVCaptureDevice, base: CGFloat, display: CGFloat) -> Bool {
+        guard let current = videoInput, !movieOutput.isRecording,
+              let newInput = try? AVCaptureDeviceInput(device: newDevice) else { return false }
+        let torch = current.device.hasTorch && current.device.torchMode == .on
+
+        session.beginConfiguration()
+        session.removeInput(current)
+        guard session.canAddInput(newInput) else {
+            session.addInput(current)
+            session.commitConfiguration()
+            return false
+        }
+        session.addInput(newInput)
+        videoInput = newInput
+        session.commitConfiguration()
+        zoomDisplayBase = base
+
+        applyFormat()
+        // Dopo il formato, che azzera lo zoom.
+        sessionQueue.async { [self] in
+            if (try? newDevice.lockForConfiguration()) != nil {
+                newDevice.videoZoomFactor = min(max(display * base, newDevice.minAvailableVideoZoomFactor),
+                                                newDevice.maxAvailableVideoZoomFactor)
+                if torch, newDevice.hasTorch, newDevice.isTorchAvailable { try? newDevice.setTorchModeOn(level: 1.0) }
+                newDevice.unlockForConfiguration()
+            }
+            let isOn = newDevice.hasTorch && newDevice.torchMode == .on
+            DispatchQueue.main.async { self.torchOn = isOn }
+            refreshCapabilities()
+        }
+        setUpRotationCoordinator()
+        return true
+    }
+
+    /// La fotocamera combinata non accetta fuoco, esposizione e bianco scelti a mano: provarci chiude l'app.
+    /// Si passa alla lente che sta già inquadrando. Restituisce la posizione del fuoco di quel momento.
+    private func enterSingleLens() -> Float? {
+        guard let device else { return nil }
+        guard device.isVirtualDevice else { return device.lensPosition }
+        let map = Self.lensMap(of: device)
+        let all = device.constituentDevices
+        let display = device.videoZoomFactor / map.base
+        guard !all.isEmpty else { return device.lensPosition }
+
+        // Da molto vicino la combinata usa l'ultra-grandangolo anche a 1×: si resta su quello che si vede.
+        let active = device.activePrimaryConstituent.flatMap { lens in all.firstIndex(of: lens) }
+        let index = min(active ?? map.index(for: display), all.count - 1, map.factors.count - 1)
+        let position = all[index].lensPosition
+        guard swap(to: all[index], base: 1 / map.factors[index], display: display) else { return nil }
+        lenses = all
+        lensMap = map
+        publishManualState()
+        return position
+    }
+
+    /// Quando non c'è più niente di manuale si torna alla combinata, con lo zoom continuo fra le lenti.
+    private func leaveSingleLensIfAutomatic() {
+        // In coda dopo un eventuale cambio di lente appena chiesto, quando lo zoom è già a posto.
+        sessionQueue.async { [self] in returnToCombined() }
+    }
+
+    private func returnToCombined() {
+        guard !lenses.isEmpty, manualFocus == nil, manualExposure == nil, manualTemperature == nil,
+              !movieOutput.isRecording, let device, let combined = Self.bestCamera(front: false),
+              combined.isVirtualDevice else { return }
+        let display = device.videoZoomFactor / zoomDisplayBase
+        guard swap(to: combined, base: Self.lensMap(of: combined).base, display: display) else { return }
+        lenses = []
+        publishManualState()
+    }
+
+    /// Riapplica ciò che è stato scelto a mano. Ogni chiamata è preceduta dal suo controllo:
+    /// chiedere al sensore qualcosa che non supporta chiude l'app.
+    private func applyManualValues(_ device: AVCaptureDevice) {
+        guard manualFocus != nil || manualExposure != nil || manualTemperature != nil,
+              (try? device.lockForConfiguration()) != nil else { return }
+        defer { device.unlockForConfiguration() }
+
+        if let manualFocus, Self.canFocusManually(device) {
+            device.setFocusModeLocked(lensPosition: min(max(manualFocus, 0), 1), completionHandler: nil)
+        }
+        if let manualExposure, device.isExposureModeSupported(.custom) {
+            let format = device.activeFormat
+            var duration = CMTime(seconds: 1 / max(manualExposure.shutter, 1), preferredTimescale: 1_000_000)
+            if CMTimeCompare(duration, format.minExposureDuration) < 0 { duration = format.minExposureDuration }
+            if CMTimeCompare(duration, format.maxExposureDuration) > 0 { duration = format.maxExposureDuration }
+            device.setExposureModeCustom(duration: duration, iso: min(max(manualExposure.iso, format.minISO), format.maxISO),
+                                         completionHandler: nil)
+        }
+        if let manualTemperature, Self.canBalanceManually(device) {
+            let values = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: manualTemperature, tint: 0)
+            var gains = device.deviceWhiteBalanceGains(for: values)
+            let maxGain = device.maxWhiteBalanceGain
+            gains.redGain = min(max(gains.redGain, 1), maxGain)
+            gains.greenGain = min(max(gains.greenGain, 1), maxGain)
+            gains.blueGain = min(max(gains.blueGain, 1), maxGain)
+            device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+        }
+    }
+
+    private static func canFocusManually(_ device: AVCaptureDevice) -> Bool {
+        device.isFocusModeSupported(.locked) && device.isLockingFocusWithCustomLensPositionSupported
+    }
+
+    private static func canBalanceManually(_ device: AVCaptureDevice) -> Bool {
+        device.isWhiteBalanceModeSupported(.locked) && device.isLockingWhiteBalanceWithCustomDeviceGainsSupported
+    }
+
+    private func publishManualState(note: String? = nil) {
+        let focus = manualFocus, exposure = manualExposure, temperature = manualTemperature
+        let single = !lenses.isEmpty
+        DispatchQueue.main.async {
+            self.isFocusLocked = focus != nil
+            self.isExposureLocked = exposure != nil
+            self.isWhiteBalanceLocked = temperature != nil
+            if let focus { self.lensPosition = focus }
+            if let exposure {
+                self.iso = exposure.iso
+                self.shutterDenominator = exposure.shutter
+            }
+            if let temperature { self.colorTemperature = temperature }
+            self.isSingleLens = single
+            self.manualNote = note
+        }
+    }
+
+    /// Valori attuali del sensore, per partire da lì quando si passa al manuale.
+    func readCurrentValues() {
+        sessionQueue.async { [self] in
+            guard let device else { return }
+            // Il tocco sullo schermo può aver spostato il fuoco.
+            if manualFocus != nil { manualFocus = device.lensPosition }
+            DispatchQueue.main.async { self.refreshManualControlRanges() }
+        }
+    }
+
     func setZoom(_ displayFactor: CGFloat, animated: Bool = true) {
         sessionQueue.async { [self] in
             guard let device else { return }
+            // Con una lente sola, i pulsanti dello zoom passano alla lente giusta.
+            if animated, !lenses.isEmpty, !movieOutput.isRecording {
+                let index = min(lensMap.index(for: displayFactor), lenses.count - 1)
+                if lenses[index] != device {
+                    if swap(to: lenses[index], base: 1 / lensMap.factors[index], display: displayFactor) {
+                        // I limiti di fuoco e luce cambiano da lente a lente.
+                        if manualFocus != nil, !Self.canFocusManually(lenses[index]) {
+                            manualFocus = nil
+                            publishManualState(note: "Questa lente ha il fuoco fisso.")
+                        }
+                        return
+                    }
+                }
+            }
             let raw = min(max(displayFactor * zoomDisplayBase, device.minAvailableVideoZoomFactor),
                           device.maxAvailableVideoZoomFactor)
             do {
@@ -705,49 +889,61 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
                     device.focusPointOfInterest = devicePoint
                     device.focusMode = .autoFocus
                 }
-                if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.autoExpose) {
+                // L'esposizione scelta a mano non si tocca.
+                if manualExposure == nil, device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.autoExpose) {
                     device.exposurePointOfInterest = devicePoint
                     device.exposureMode = .autoExpose
                 }
                 device.isSubjectAreaChangeMonitoringEnabled = true
                 device.unlockForConfiguration()
             } catch { return }
-            DispatchQueue.main.async {
-                self.isFocusLocked = false
-                self.isExposureLocked = false
+            // Col fuoco manuale il tocco trova il punto e lo tiene: da lì si ritocca col cursore.
+            if manualFocus != nil {
+                sessionQueue.asyncAfter(deadline: .now() + 1.2) { [self] in
+                    guard manualFocus != nil, device == self.device else { return }
+                    manualFocus = device.lensPosition
+                    publishManualState()
+                }
             }
         }
     }
 
     func setFocusLocked(_ locked: Bool) {
         sessionQueue.async { [self] in
-            guard let device else { return }
-            do {
-                try device.lockForConfiguration()
-                if locked, device.isFocusModeSupported(.locked) {
-                    device.setFocusModeLocked(lensPosition: device.lensPosition, completionHandler: nil)
-                } else if device.isFocusModeSupported(.continuousAutoFocus) {
-                    device.focusMode = .continuousAutoFocus
-                }
-                device.unlockForConfiguration()
-            } catch { return }
-            DispatchQueue.main.async { self.isFocusLocked = locked }
+            guard locked else {
+                manualFocus = nil
+                setMode { if $0.isFocusModeSupported(.continuousAutoFocus) { $0.focusMode = .continuousAutoFocus } }
+                publishManualState()
+                leaveSingleLensIfAutomatic()
+                return
+            }
+            guard let position = enterSingleLens(), let device else {
+                return publishManualState(note: "Attiva il fuoco manuale prima di registrare.")
+            }
+            guard Self.canFocusManually(device) else {
+                publishManualState(note: "Questa lente ha il fuoco fisso. Prova con un altro zoom, per esempio 1×.")
+                return leaveSingleLensIfAutomatic()
+            }
+            manualFocus = position
+            publishManualState()
+            // In coda: se la lente è cambiata, prima si applica il formato.
+            sessionQueue.async { [self] in if let device = self.device { applyManualValues(device) } }
         }
     }
 
     func setLensPosition(_ position: Float) {
         sessionQueue.async { [self] in
-            guard let device, device.isFocusModeSupported(.locked) else { return }
-            do {
-                try device.lockForConfiguration()
-                device.setFocusModeLocked(lensPosition: min(max(position, 0), 1), completionHandler: nil)
-                device.unlockForConfiguration()
-            } catch { return }
-            DispatchQueue.main.async {
-                self.lensPosition = position
-                self.isFocusLocked = true
-            }
+            guard let device, manualFocus != nil, Self.canFocusManually(device) else { return }
+            manualFocus = min(max(position, 0), 1)
+            applyManualValues(device)
+            publishManualState()
         }
+    }
+
+    private func setMode(_ change: (AVCaptureDevice) -> Void) {
+        guard let device, (try? device.lockForConfiguration()) != nil else { return }
+        change(device)
+        device.unlockForConfiguration()
     }
 
     func setExposureBias(_ bias: Float) {
@@ -766,63 +962,60 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
     /// Esposizione manuale: otturatore espresso come denominatore (1/50, 1/60…).
     func setManualExposure(shutterDenominator: Double, iso: Float) {
         sessionQueue.async { [self] in
-            guard let device, device.isExposureModeSupported(.custom) else { return }
-            let format = device.activeFormat
-            let duration = CMTime(seconds: 1 / max(shutterDenominator, 1), preferredTimescale: 1_000_000)
-            let clampedDuration = CMTimeClampToRange(duration,
-                                                     range: CMTimeRange(start: format.minExposureDuration,
-                                                                        duration: CMTimeSubtract(format.maxExposureDuration,
-                                                                                                 format.minExposureDuration)))
-            let clampedISO = min(max(iso, format.minISO), format.maxISO)
-            do {
-                try device.lockForConfiguration()
-                device.setExposureModeCustom(duration: clampedDuration, iso: clampedISO, completionHandler: nil)
-                device.unlockForConfiguration()
-            } catch { return }
-            DispatchQueue.main.async {
-                self.isExposureLocked = true
-                self.iso = clampedISO
-                self.shutterDenominator = shutterDenominator
+            guard enterSingleLens() != nil, let device, device.isExposureModeSupported(.custom) else {
+                publishManualState(note: "Esposizione manuale non disponibile con questa fotocamera.")
+                return leaveSingleLensIfAutomatic()
             }
+            manualExposure = (shutterDenominator, iso)
+            publishManualState()
+            sessionQueue.async { [self] in if let device = self.device { applyManualValues(device) } }
         }
     }
 
     func setAutoExposure() {
         sessionQueue.async { [self] in
-            guard let device else { return }
-            do {
-                try device.lockForConfiguration()
-                if device.isExposureModeSupported(.continuousAutoExposure) {
-                    device.exposureMode = .continuousAutoExposure
-                }
-                device.unlockForConfiguration()
-            } catch { return }
-            DispatchQueue.main.async { self.isExposureLocked = false }
+            manualExposure = nil
+            setMode { if $0.isExposureModeSupported(.continuousAutoExposure) { $0.exposureMode = .continuousAutoExposure } }
+            publishManualState()
+            leaveSingleLensIfAutomatic()
         }
     }
 
     func setWhiteBalance(temperature: Float?) {
         sessionQueue.async { [self] in
-            guard let device else { return }
-            do {
-                try device.lockForConfiguration()
-                if let temperature, device.isWhiteBalanceModeSupported(.locked) {
-                    let values = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: temperature, tint: 0)
-                    var gains = device.deviceWhiteBalanceGains(for: values)
-                    let maxGain = device.maxWhiteBalanceGain
-                    gains.redGain = min(max(gains.redGain, 1), maxGain)
-                    gains.greenGain = min(max(gains.greenGain, 1), maxGain)
-                    gains.blueGain = min(max(gains.blueGain, 1), maxGain)
-                    device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
-                } else if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
-                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+            guard let temperature else {
+                manualTemperature = nil
+                setMode {
+                    if $0.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                        $0.whiteBalanceMode = .continuousAutoWhiteBalance
+                    }
                 }
-                device.unlockForConfiguration()
-            } catch { return }
-            DispatchQueue.main.async {
-                self.isWhiteBalanceLocked = temperature != nil
-                if let temperature { self.colorTemperature = temperature }
+                publishManualState()
+                return leaveSingleLensIfAutomatic()
             }
+            guard enterSingleLens() != nil, let device, Self.canBalanceManually(device) else {
+                publishManualState(note: "Bilanciamento manuale non disponibile con questa fotocamera.")
+                return leaveSingleLensIfAutomatic()
+            }
+            manualTemperature = temperature
+            publishManualState()
+            sessionQueue.async { [self] in if let device = self.device { applyManualValues(device) } }
+        }
+    }
+
+    /// Tutto insieme, così la fotocamera si riconfigura una volta sola.
+    func setEverythingAutomatic() {
+        sessionQueue.async { [self] in
+            manualFocus = nil
+            manualExposure = nil
+            manualTemperature = nil
+            setMode {
+                if $0.isFocusModeSupported(.continuousAutoFocus) { $0.focusMode = .continuousAutoFocus }
+                if $0.isExposureModeSupported(.continuousAutoExposure) { $0.exposureMode = .continuousAutoExposure }
+                if $0.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { $0.whiteBalanceMode = .continuousAutoWhiteBalance }
+            }
+            publishManualState()
+            leaveSingleLensIfAutomatic()
         }
     }
 
@@ -859,11 +1052,11 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
             do {
                 try device.lockForConfiguration()
                 if device.isFocusModeSupported(.continuousAutoFocus) {
-                    device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                    if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5) }
                     device.focusMode = .continuousAutoFocus
                 }
                 if device.isExposureModeSupported(.continuousAutoExposure) {
-                    device.exposurePointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                    if device.isExposurePointOfInterestSupported { device.exposurePointOfInterest = CGPoint(x: 0.5, y: 0.5) }
                     device.exposureMode = .continuousAutoExposure
                 }
                 device.unlockForConfiguration()

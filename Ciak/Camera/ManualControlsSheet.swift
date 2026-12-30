@@ -15,7 +15,7 @@ struct ManualControlsSheet: View {
     var body: some View {
         NavigationStack {
             InkForm {
-                Section("Messa a fuoco") {
+                Section {
                     Toggle("Fuoco manuale", isOn: Binding(
                         get: { camera.isFocusLocked },
                         set: { camera.setFocusLocked($0) }
@@ -30,37 +30,46 @@ struct ManualControlsSheet: View {
                         }
                         .foregroundStyle(.secondary)
                     }
+                } header: {
+                    Text("Messa a fuoco")
+                } footer: {
+                    Text(camera.manualNote
+                         ?? (camera.canGoManual ? "Tocca un punto nell'inquadratura per metterlo a fuoco, poi ritocca col cursore."
+                                                : "I comandi manuali si attivano prima di registrare."))
                 }
+                .disabled(!camera.canGoManual)
 
-                Section("Esposizione") {
-                    Toggle("Esposizione manuale", isOn: $manualExposure)
+                Section {
+                    Toggle("Esposizione manuale", isOn: $manualExposure).disabled(!camera.canGoManual)
 
                     if manualExposure {
                         VStack(alignment: .leading) {
-                            Text("Otturatore 1/\(Int(shutter))").font(.caption).foregroundStyle(.secondary)
+                            Text("Otturatore 1/\(Int(shutter))").font(.system(size: 14)).foregroundStyle(.secondary)
                             Slider(value: $shutter, in: 24...2000, step: 1)
                         }
                         VStack(alignment: .leading) {
-                            Text("ISO \(Int(isoValue))").font(.caption).foregroundStyle(.secondary)
+                            Text("ISO \(Int(isoValue))").font(.system(size: 14)).foregroundStyle(.secondary)
                             Slider(value: $isoValue, in: camera.minISO...max(camera.maxISO, camera.minISO + 1))
                         }
                     } else {
                         VStack(alignment: .leading) {
                             Text(String(format: "Compensazione %+.1f EV", camera.exposureBias))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.system(size: 14)).foregroundStyle(.secondary)
                             Slider(value: Binding(get: { camera.exposureBias },
                                                   set: { camera.setExposureBias($0) }),
                                    in: camera.minExposureBias...max(camera.maxExposureBias,
                                                                     camera.minExposureBias + 0.1))
                         }
                     }
+                } header: {
+                    Text("Esposizione")
                 }
 
                 Section {
-                    Toggle("Bilanciamento del bianco manuale", isOn: $manualWhiteBalance)
+                    Toggle("Bilanciamento del bianco manuale", isOn: $manualWhiteBalance).disabled(!camera.canGoManual)
                     if manualWhiteBalance {
                         VStack(alignment: .leading) {
-                            Text("\(Int(temperature)) K").font(.caption).foregroundStyle(.secondary)
+                            Text("\(Int(temperature)) K").font(.system(size: 14)).foregroundStyle(.secondary)
                             Slider(value: $temperature, in: 2500...8000, step: 50)
                         }
                     }
@@ -77,9 +86,7 @@ struct ManualControlsSheet: View {
                     Button("Tutto automatico") {
                         manualExposure = false
                         manualWhiteBalance = false
-                        camera.setAutoExposure()
-                        camera.setWhiteBalance(temperature: nil)
-                        camera.setFocusLocked(false)
+                        camera.setEverythingAutomatic()
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -87,16 +94,27 @@ struct ManualControlsSheet: View {
                 }
             }
             .onAppear {
-                shutter = camera.shutterDenominator
+                shutter = min(max(camera.shutterDenominator, 24), 2000)
                 isoValue = camera.iso
                 manualExposure = camera.isExposureLocked
                 manualWhiteBalance = camera.isWhiteBalanceLocked
                 temperature = camera.colorTemperature
             }
+            // Se il comando non è disponibile, l'interruttore torna indietro.
+            .onChange(of: camera.manualNote) { _, note in
+                guard note != nil else { return }
+                manualExposure = camera.isExposureLocked
+                manualWhiteBalance = camera.isWhiteBalanceLocked
+            }
             .onChange(of: manualExposure) { _, on in
+                guard on != camera.isExposureLocked else { return }
+                camera.manualNote = nil
                 if on { camera.setManualExposure(shutterDenominator: shutter, iso: isoValue) }
                 else { camera.setAutoExposure() }
             }
+            // In automatico i cursori seguono il sensore: passando al manuale la luce non salta.
+            .onChange(of: camera.shutterDenominator) { _, value in if !manualExposure { shutter = min(max(value, 24), 2000) } }
+            .onChange(of: camera.iso) { _, value in if !manualExposure { isoValue = value } }
             .onChange(of: shutter) { _, value in
                 if manualExposure { camera.setManualExposure(shutterDenominator: value, iso: isoValue) }
             }
@@ -104,6 +122,8 @@ struct ManualControlsSheet: View {
                 if manualExposure { camera.setManualExposure(shutterDenominator: shutter, iso: value) }
             }
             .onChange(of: manualWhiteBalance) { _, on in
+                guard on != camera.isWhiteBalanceLocked else { return }
+                camera.manualNote = nil
                 camera.setWhiteBalance(temperature: on ? temperature : nil)
             }
             .onChange(of: temperature) { _, value in

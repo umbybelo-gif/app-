@@ -34,12 +34,6 @@ struct CameraScreen: View {
 
             if camera.settings.showGrid { GridOverlay().ignoresSafeArea() }
 
-            if let focusPoint {
-                FocusIndicator(point: focusPoint)
-                    .id(focusToken)
-                    .transition(.opacity)
-            }
-
             VStack {
                 topBar
                 if prompter.isOn, let script = sketch?.script, !Script.lines(script).isEmpty {
@@ -49,6 +43,14 @@ struct CameraScreen: View {
                 bottomBar
             }
             .padding(.horizontal, 16)
+
+            if let focusPoint {
+                // Stesse coordinate dell'anteprima, che occupa tutto lo schermo.
+                FocusIndicator(point: focusPoint)
+                    .ignoresSafeArea()
+                    .id(focusToken)
+                    .transition(.opacity)
+            }
 
             switch camera.status {
             case .denied(let reason):
@@ -158,6 +160,7 @@ struct CameraScreen: View {
                 .padding(.vertical, 7)
                 .background(.black.opacity(0.5), in: Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                .allowsHitTesting(false)
 
                 Spacer()
 
@@ -173,9 +176,9 @@ struct CameraScreen: View {
             }
 
             if camera.isRecording {
-                recordingBadge
+                recordingBadge.allowsHitTesting(false)
             } else {
-                formatChips
+                formatChips.allowsHitTesting(false)
             }
 
             if camera.isInterrupted {
@@ -280,7 +283,8 @@ struct CameraScreen: View {
                 showPrompter = true
             }
             .accessibilityLabel("Copione")
-            circleButton("dial.medium", active: camera.isFocusLocked || camera.isExposureLocked) {
+            circleButton("dial.medium", active: camera.isFocusLocked || camera.isExposureLocked || camera.isWhiteBalanceLocked) {
+                camera.readCurrentValues()
                 showManualControls = true
             }
         }

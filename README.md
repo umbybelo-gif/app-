@@ -220,7 +220,13 @@ ingranaggio › Messaggi ai clienti. Il promemoria di pagamento si trova solo ne
 ### Copione sullo schermo
 Ogni clip ha il suo copione: scrivilo, incollalo o importalo (testo, RTF, PDF). Nella fotocamera compare in alto,
 vicino all'obiettivo, una battuta per riga o in scorrimento automatico, con grandezza, trasparenza e velocità
-regolabili. Lo vede solo chi registra: nel video non c'è.
+regolabili. Lo vede solo chi registra: nel video non c'è. Il testo lascia passare i
+tocchi: toccandolo si mette a fuoco ciò che c'è dietro.
+
+### Comandi manuali
+La fotocamera combinata di iOS non accetta fuoco, esposizione e bianco scelti a mano. Attivandone uno, Ciak passa alla
+lente che sta già inquadrando e torna alla combinata quando è di nuovo tutto in automatico. Vanno attivati prima di
+registrare, perché cambiare lente interromperebbe il video.
 
 ### Clienti e organizzazione
 - **Clienti** con foto, referente, settore, telefono, email, indirizzo, Instagram, TikTok, sito e note

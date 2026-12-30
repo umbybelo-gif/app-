@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Il copione sopra l'inquadratura. È solo sullo schermo: nel video non compare.
 /// Sta in alto, vicino all'obiettivo frontale, così lo sguardo resta in camera.
+/// Il testo lascia passare i tocchi: toccandolo si mette a fuoco ciò che c'è dietro. Si comanda dai pulsanti.
 struct PrompterView: View {
     let script: String
     let settings: PrompterSettings
@@ -10,7 +11,6 @@ struct PrompterView: View {
     @State private var index = 0
     @State private var clock = PrompterClock()
     @State private var textHeight: CGFloat = 0
-    @State private var dragStart: TimeInterval?
 
     private var lines: [String] { Script.lines(script) }
     private var duration: TimeInterval { max(Script.seconds(script, wordsPerMinute: settings.wordsPerMinute), 1) }
@@ -23,7 +23,7 @@ struct PrompterView: View {
             }
         }
         .frame(maxWidth: 620)
-        .background(Color.black.opacity(settings.background))
+        .background { Color.black.opacity(settings.background).allowsHitTesting(false) }
         .onChange(of: isRecording) { _, recording in
             // A battute si resta dove si è: così si può girare un ciak per battuta.
             guard settings.mode == .scroll else { return }
@@ -37,23 +37,20 @@ struct PrompterView: View {
     private var lineByLine: some View {
         let position = min(index, max(lines.count - 1, 0))
         return VStack(spacing: 0) {
-            Button { index = min(position + 1, max(lines.count - 1, 0)) } label: {
-                VStack(spacing: 10) {
-                    text(lines.isEmpty ? "" : lines[position])
-                    if position + 1 < lines.count {
-                        Text(lines[position + 1])
-                            .font(.system(size: settings.fontSize * 0.55, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.6 * settings.textOpacity))
-                            .shadow(color: .black, radius: 2)
-                            .lineLimit(1)
-                    }
+            VStack(spacing: 10) {
+                text(lines.isEmpty ? "" : lines[position])
+                if position + 1 < lines.count {
+                    Text(lines[position + 1])
+                        .font(.system(size: settings.fontSize * 0.55, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6 * settings.textOpacity))
+                        .shadow(color: .black, radius: 2)
+                        .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .contentShape(Rectangle())
             }
-            .accessibilityHint("Tocca per la battuta successiva")
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .allowsHitTesting(false)
 
             HStack(spacing: 0) {
                 control("backward.end.fill", "Da capo") { index = 0 }.disabled(position == 0)
@@ -63,6 +60,7 @@ struct PrompterView: View {
                     .font(.system(size: 14, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.85))
                     .shadow(color: .black, radius: 2)
+                    .allowsHitTesting(false)
                 Spacer()
                 control("chevron.right", "Battuta successiva") { index = min(position + 1, lines.count - 1) }
                     .disabled(position + 1 >= lines.count)
@@ -94,15 +92,15 @@ struct PrompterView: View {
             }
             .frame(height: settings.fontSize * 5.2)
             .clipped()
-            .contentShape(Rectangle())
             .onPreferenceChange(HeightKey.self) { textHeight = $0 }
-            .onTapGesture { toggle() }
-            .gesture(DragGesture(minimumDistance: 8).onChanged(drag).onEnded { _ in dragStart = nil })
+            .allowsHitTesting(false)
 
             HStack(spacing: 0) {
                 control("backward.end.fill", "Da capo") { clock.seek(to: 0, at: Date()) }
                 Spacer()
+                control("gobackward.5", "Indietro di cinque secondi") { skip(-5) }
                 control(clock.isRunning ? "pause.fill" : "play.fill", clock.isRunning ? "Ferma" : "Scorri") { toggle() }
+                control("goforward.5", "Avanti di cinque secondi") { skip(5) }
                 Spacer()
                 Color.clear.frame(width: 44, height: 1)
             }
@@ -115,12 +113,9 @@ struct PrompterView: View {
         if clock.isRunning { clock.pause(at: now) } else { clock.start(at: now) }
     }
 
-    private func drag(_ value: DragGesture.Value) {
+    private func skip(_ seconds: TimeInterval) {
         let now = Date()
-        let start = dragStart ?? min(clock.elapsed(at: now), duration)
-        dragStart = start
-        let perPoint = duration / Double(max(textHeight, 1))
-        clock.seek(to: min(max(start - Double(value.translation.height) * perPoint, 0), duration), at: now)
+        clock.seek(to: min(max(min(clock.elapsed(at: now), duration) + seconds, 0), duration), at: now)
     }
 
     // MARK: Pezzi comuni
@@ -178,8 +173,8 @@ struct PrompterSheet: View {
                         }
                     } footer: {
                         Text(settings.mode == .lines
-                             ? "Ogni riga del copione è una battuta. Tocca il testo per passare alla successiva."
-                             : "Parte quando inizi a registrare. Tocca per fermarlo, trascina per spostarti.")
+                             ? "Ogni riga del copione è una battuta. Passi alla successiva con la freccia. Toccando il testo metti a fuoco ciò che c'è dietro."
+                             : "Parte quando inizi a registrare. Lo fermi e ti sposti con i pulsanti sotto il testo.")
                     }
                     Section {
                         slider("Grandezza", $settings.fontSize, 18...48, "\(Int(settings.fontSize))")
